@@ -5,9 +5,10 @@
 //!   * Resize the terminal window to re-fit the projection
 //!
 //! Configuration:
-//!   * Optional TOML file (`$TESSERACT_CONFIG`, `./tesseract.toml`, or
-//!     `~/.config/tesseract/config.toml`) tunes rotation speed, scale, glyph depth
-//!     mapping, and frame rate — see `src/config.rs` for every option.
+//!   * `./tesseract.toml` (committed to this repo) tunes rotation speed, scale, glyph
+//!     depth mapping, and frame rate — see `src/config.rs` for every option. An
+//!     optional `$TESSERACT_CONFIG` env var or `~/.config/tesseract/config.toml` can
+//!     override it.
 
 mod config;
 mod tesseract;

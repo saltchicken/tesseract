@@ -1,12 +1,12 @@
-//! Runtime-tunable parameters for the tesseract, loaded from an optional TOML
-//! config file.
+//! Runtime-tunable parameters for the tesseract, loaded from a TOML config file.
 //!
-//! Every value has a sensible default that reproduces the original hard-coded
-//! behaviour, so the app runs out of the box — drop in a config file to tweak the
-//! look and feel without recompiling. The first existing file in this order wins:
+//! A `tesseract.toml` is committed to the repo as the source of truth; every value
+//! has a sensible default that reproduces the original hard-coded behaviour, so the
+//! app runs out of the box and you edit that file to tweak the look and feel without
+//! recompiling. The first existing file in this order wins:
 //!
 //!   1. `$TESSERACT_CONFIG` — an explicit path (handy for testing / one-off overrides)
-//!   2. `./tesseract.toml`  — a local override next to where you launch the app
+//!   2. `./tesseract.toml`  — the config committed to this repo (loaded when run from here)
 //!   3. `$XDG_CONFIG_HOME/tesseract/config.toml` (or `~/.config/tesseract/config.toml`)
 //!
 //! A missing file is fine (defaults are used); an unreadable or malformed file
@@ -152,7 +152,11 @@ impl Config {
             .map(PathBuf::from)
             .ok()
             .filter(|dir| dir.is_absolute())
-            .or_else(|| std::env::var("HOME").map(|home| PathBuf::from(home).join(".config")).ok());
+            .or_else(|| {
+                std::env::var("HOME")
+                    .map(|home| PathBuf::from(home).join(".config"))
+                    .ok()
+            });
         if let Some(dir) = config_dir {
             let candidate = dir.join("tesseract").join("config.toml");
             if candidate.is_file() {
@@ -234,6 +238,17 @@ mod tests {
     #[test]
     fn from_missing_path_falls_back_to_defaults() {
         let c = Config::from_path(Path::new("/nonexistent/tesseract-config-test.toml"));
+        assert_eq!(c, Config::default());
+    }
+
+    #[test]
+    fn repo_config_file_is_valid() {
+        // The committed ./tesseract.toml must exist at the crate root and parse to
+        // valid values (it ships with the built-in defaults). This also guards
+        // against TOML table-ordering mistakes that would silently drop root keys.
+        let contents = std::fs::read_to_string("tesseract.toml")
+            .expect("committed tesseract.toml should exist at the crate root");
+        let c: Config = toml::from_str(&contents).expect("committed tesseract.toml should parse");
         assert_eq!(c, Config::default());
     }
 }

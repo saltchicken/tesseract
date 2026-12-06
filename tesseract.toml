@@ -1,15 +1,12 @@
-# tesseract — example configuration
-# ================================
-# Every value below is the built-in default, so copying this file verbatim changes
-# nothing — treat it as a reference and a starting point.
+# tesseract configuration
+# ======================
+# This file is the single source of truth for the animation's tunable parameters
+# and lives in the repo. It is loaded automatically when you run the app from this
+# directory (the loader looks for ./tesseract.toml, after an optional
+# $TESSERACT_CONFIG override).
 #
-# To activate a config, copy it to one of these locations (first match wins):
-#   1. $TESSERACT_CONFIG          (explicit path, e.g. `export TESSERACT_CONFIG=~/my.toml`)
-#   2. ./tesseract.toml           (next to where you launch the app)
-#   3. ~/.config/tesseract/config.toml
-#
-# Only the keys you care about need to be present — any omitted key falls back to
-# its default automatically.
+# Every value below is the built-in default, so this file changes nothing out of
+# the box — edit any key to taste. Omitted keys fall back to their defaults too.
 #
 # NOTE: In TOML, all root-level keys must appear *before* any [[table]] header, so
 # the `[[glyphs]]` rules are grouped at the bottom of this file.
