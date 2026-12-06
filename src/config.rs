@@ -32,7 +32,8 @@ pub struct GlyphStep {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Shape name to render (e.g. "tesseract", "5-cell", "16-cell", "24-cell").
+    /// Shape name to render (e.g. "tesseract", "5-cell", "16-cell", "24-cell",
+    /// "600-cell", "120-cell").
     pub shape: String,
     /// Perspective distance for the 4D → 3D projection (eye depth along w).
     pub d4: f64,

@@ -1,6 +1,6 @@
 //! A rotating **4D polytope** rendered in the terminal with ratatui.
 //!
-//! Ships with four shapes: Tesseract, 5-Cell, 16-Cell, and 24-Cell.
+//! Ships with six shapes: Tesseract, 5-Cell, 16-Cell, 24-Cell, 600-Cell, and 120-Cell.
 //!
 //! Controls:
 //!   * `q` or `Esc` — quit

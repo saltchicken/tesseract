@@ -28,6 +28,8 @@ impl Shape {
             Self::five_cell(),
             Self::sixteen_cell(),
             Self::twenty_four_cell(),
+            Self::six_hundred_cell(),
+            Self::one_hundred_twenty_cell(),
         ]
     }
 
@@ -172,6 +174,194 @@ impl Shape {
             depth_range: std::f64::consts::SQRT_2,
         }
     }
+
+    // ─── 600-cell (icosahedral, dual of the 120-cell) ────────────────────────
+
+    /// 120 vertices, 720 edges. The 4D analogue of the icosahedron.
+    ///
+    /// Unit-radius vertex set (all at distance 1 from the origin):
+    ///   * 8 points — permutations of `(0, 0, 0, ±1)` (a 16-cell),
+    ///   * 16 points — `(±1/2, ±1/2, ±1/2, ±1/2)` (a tesseract),
+    ///   * 96 points — even permutations of `(±1/(2φ), ±1/2, ±1/(2φ⁻¹), 0)`.
+    ///
+    /// The first two groups together form an inscribed 24-cell. Edges are the
+    /// minimum-distance vertex pairs (edge length φ⁻¹ ≈ 0.618).
+    pub fn six_hundred_cell() -> Self {
+        let phi = (1.0 + 5.0f64.sqrt()) / 2.0;
+        let inv_phi = 1.0 / phi;
+
+        let mut vertices = Vec::new();
+        // 8: permutations of (0, 0, 0, ±1).
+        vertices.extend(orbit([0.0, 0.0, 0.0, 1.0], false));
+        // 16: (±1/2, ±1/2, ±1/2, ±1/2).
+        vertices.extend(orbit([0.5, 0.5, 0.5, 0.5], false));
+        // 96: even permutations of (±1/(2φ), ±1/2, ±1/(2φ⁻¹), 0).
+        vertices.extend(orbit(
+            [1.0 / (2.0 * phi), 0.5, 1.0 / (2.0 * inv_phi), 0.0],
+            true,
+        ));
+
+        let vertices = dedup_points(vertices);
+        let edges = edges_by_min_distance(&vertices);
+        Self {
+            name: "600-Cell",
+            vertices,
+            edges,
+            radius: 1.0,
+            depth_range: 1.0,
+        }
+    }
+
+    // ─── 120-cell (dodecahedral, dual of the 600-cell) ───────────────────────
+
+    /// 600 vertices, 1200 edges. The 4D analogue of the dodecahedron.
+    ///
+    /// Given in the √8-radius frame (every vertex is at distance √8 from the
+    /// origin). The 600 vertices are the union of seven Weyl orbits:
+    ///   * 24 — permutations of `(0, 0, ±2, ±2)` (a 24-cell),
+    ///   * 64 — permutations of `(±φ, ±φ, ±φ, ±φ⁻²)`,
+    ///   * 64 — permutations of `(±1, ±1, ±1, ±√5)`,
+    ///   * 64 — permutations of `(±φ⁻¹, ±φ⁻¹, ±φ⁻¹, ±φ²)`,
+    ///   * 96 — even permutations of `(0, ±φ⁻¹, ±φ, ±√5)`,
+    ///   * 96 — even permutations of `(0, ±φ⁻², ±1, ±φ²)`,
+    ///   * 192 — even permutations of `(±φ⁻¹, ±1, ±φ, ±2)`.
+    ///
+    /// Edges are the minimum-distance vertex pairs (edge length 3 − √5 ≈ 0.764).
+    pub fn one_hundred_twenty_cell() -> Self {
+        let phi = (1.0 + 5.0f64.sqrt()) / 2.0;
+        let inv_phi = 1.0 / phi;
+        let sqrt5 = 5.0f64.sqrt();
+
+        let mut vertices = Vec::new();
+        // 24: permutations of (0, 0, ±2, ±2).
+        vertices.extend(orbit([0.0, 0.0, 2.0, 2.0], false));
+        // 64: permutations of (±φ, ±φ, ±φ, ±φ⁻²).
+        vertices.extend(orbit([phi, phi, phi, inv_phi * inv_phi], false));
+        // 64: permutations of (±1, ±1, ±1, ±√5).
+        vertices.extend(orbit([1.0, 1.0, 1.0, sqrt5], false));
+        // 64: permutations of (±φ⁻¹, ±φ⁻¹, ±φ⁻¹, ±φ²).
+        vertices.extend(orbit([inv_phi, inv_phi, inv_phi, phi * phi], false));
+        // 96: even permutations of (0, ±φ⁻¹, ±φ, ±√5).
+        vertices.extend(orbit([0.0, inv_phi, phi, sqrt5], true));
+        // 96: even permutations of (0, ±φ⁻², ±1, ±φ²).
+        vertices.extend(orbit([0.0, inv_phi * inv_phi, 1.0, phi * phi], true));
+        // 192: even permutations of (±φ⁻¹, ±1, ±φ, ±2).
+        vertices.extend(orbit([inv_phi, 1.0, phi, 2.0], true));
+
+        let vertices = dedup_points(vertices);
+        let edges = edges_by_min_distance(&vertices);
+        Self {
+            name: "120-Cell",
+            vertices,
+            edges,
+            radius: 8.0f64.sqrt(),
+            depth_range: 8.0f64.sqrt(),
+        }
+    }
+}
+
+// ─── Vertex-orbit helpers ──────────────────────────────────────────────────────
+
+/// All 24 permutations of the indices `[0, 1, 2, 3]`.
+fn all_permutations() -> Vec<[usize; 4]> {
+    let mut out = Vec::with_capacity(24);
+    for a in 0..4 {
+        for b in 0..4 {
+            if b == a {
+                continue;
+            }
+            for c in 0..4 {
+                if c == a || c == b {
+                    continue;
+                }
+                // The remaining index is forced: a + b + c + d = 0 + 1 + 2 + 3 = 6.
+                let d = 6 - a - b - c;
+                out.push([a, b, c, d]);
+            }
+        }
+    }
+    out
+}
+
+/// Whether a permutation of `[0, 1, 2, 3]` is even (an even number of inversions).
+fn is_even_perm(p: &[usize; 4]) -> bool {
+    let mut inversions = 0;
+    for i in 0..4 {
+        for j in (i + 1)..4 {
+            if p[i] > p[j] {
+                inversions += 1;
+            }
+        }
+    }
+    inversions % 2 == 0
+}
+
+/// Generate a Weyl orbit of a base coordinate tuple: apply every permutation of the
+/// four slots (only the even ones when `even_only`), assign an independent sign to
+/// each slot, and de-duplicate points that coincide because of repeated values.
+fn orbit(base: [f64; 4], even_only: bool) -> Vec<[f64; 4]> {
+    let mut pts = Vec::new();
+    for perm in all_permutations() {
+        if even_only && !is_even_perm(&perm) {
+            continue;
+        }
+        for signs in 0..16u32 {
+            let mut p = [0.0f64; 4];
+            for i in 0..4 {
+                let s = if signs & (1 << i) == 0 { -1.0 } else { 1.0 };
+                p[i] = s * base[perm[i]];
+            }
+            pts.push(p);
+        }
+    }
+    dedup_points(pts)
+}
+
+/// Remove points that are equal within a small tolerance (handles repeated values).
+fn dedup_points(mut pts: Vec<[f64; 4]>) -> Vec<[f64; 4]> {
+    let mut out = Vec::with_capacity(pts.len());
+    for p in pts.drain(..) {
+        if !out
+            .iter()
+            .any(|q: &[f64; 4]| (0..4).all(|k| (p[k] - q[k]).abs() < 1e-9))
+        {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Squared Euclidean distance between two 4D points.
+fn dist2(a: &[f64; 4], b: &[f64; 4]) -> f64 {
+    (0..4).map(|k| (a[k] - b[k]).powi(2)).sum()
+}
+
+/// Build the edge list as all vertex pairs at the minimum positive distance.
+///
+/// For a convex polytope the 1-skeleton edges are exactly the closest-neighbor
+/// vertex pairs, so this recovers the true edges without needing an explicit
+/// adjacency rule. Runs in O(n²), which is trivial for these vertex counts.
+fn edges_by_min_distance(vertices: &[[f64; 4]]) -> Vec<(usize, usize)> {
+    let n = vertices.len();
+    let mut min_d2 = f64::INFINITY;
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let d2 = dist2(&vertices[i], &vertices[j]);
+            if d2 > 1e-12 && d2 < min_d2 {
+                min_d2 = d2;
+            }
+        }
+    }
+    let tol = 1e-6 * min_d2.max(1.0);
+    let mut edges = Vec::new();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            if (dist2(&vertices[i], &vertices[j]) - min_d2).abs() < tol {
+                edges.push((i, j));
+            }
+        }
+    }
+    edges
 }
 
 #[cfg(test)]
@@ -207,11 +397,27 @@ mod tests {
     }
 
     #[test]
+    fn six_hundred_cell_counts() {
+        let s = Shape::six_hundred_cell();
+        assert_eq!(s.vertices.len(), 120);
+        assert_eq!(s.edges.len(), 720);
+    }
+
+    #[test]
+    fn one_hundred_twenty_cell_counts() {
+        let s = Shape::one_hundred_twenty_cell();
+        assert_eq!(s.vertices.len(), 600);
+        assert_eq!(s.edges.len(), 1200);
+    }
+
+    #[test]
     fn by_name_lookup() {
         assert!(Shape::by_name("tesseract").is_some());
         assert!(Shape::by_name("5-cell").is_some());
         assert!(Shape::by_name("16-cell").is_some());
         assert!(Shape::by_name("24-cell").is_some());
+        assert!(Shape::by_name("600-cell").is_some());
+        assert!(Shape::by_name("120-cell").is_some());
         assert!(Shape::by_name("nonexistent").is_none());
     }
 
