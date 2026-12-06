@@ -85,8 +85,8 @@ impl Tesseract {
 
         let cx = self.width as f64 / 2.0;
         let cy = self.height as f64 / 2.0;
-        let scale_x = self.width as f64 * self.config.scale;
-        let scale_y = self.height as f64 * self.config.scale;
+        // Uniform scale from the smaller dimension to preserve a 1:1 aspect ratio.
+        let scale = (self.width.min(self.height) as f64) * self.config.scale;
 
         let mut out = [Projected {
             sx: 0.0,
@@ -114,8 +114,8 @@ impl Tesseract {
 
             // Perspective project 3D → 2D (divide by distance from the 3D eye).
             let p3 = self.config.d3 - pz;
-            let sx = cx + (px / p3) * scale_x;
-            let sy = cy + (py / p3) * scale_y;
+            let sx = cx + (px / p3) * scale;
+            let sy = cy + (py / p3) * scale;
 
             // Depth: normalise w1 (≈ [-depth_range, depth_range]) into [0, 1].
             let depth = ((w1 / self.config.depth_range) + 1.0) / 2.0;

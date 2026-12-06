@@ -40,7 +40,8 @@ pub struct Config {
     pub speed_xw: f64,
     /// Rotation speed in the YZ plane, radians per frame.
     pub speed_yz: f64,
-    /// Draw size relative to each terminal dimension (1.0 fills the viewport).
+    /// Draw size relative to the smaller terminal dimension (1.0 fills the viewport).
+    /// A uniform scale is used so the tesseract keeps a 1:1 aspect ratio.
     pub scale: f64,
     /// Approximate maximum |w| after rotation; used to normalise depth into [0, 1].
     pub depth_range: f64,

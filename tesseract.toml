@@ -24,7 +24,8 @@ speed_xw = 0.021
 speed_yz = 0.017
 
 # --- Sizing & depth -----------------------------------------------------------
-# Draw size relative to each terminal dimension (1.0 fills the viewport).
+# Draw size relative to the smaller terminal dimension (1.0 fills the viewport).
+# A uniform scale is used so the tesseract keeps a 1:1 aspect ratio.
 scale = 1.0
 # Approximate maximum |w| after rotation; used to normalise depth into [0, 1].
 depth_range = 1.4
