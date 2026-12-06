@@ -16,8 +16,8 @@ pub struct Shape {
     /// Circumradius (distance from origin to a vertex); used for auto-scaling so
     /// all shapes appear roughly the same size on screen.
     pub radius: f64,
-    /// Maximum |w| after rotation; used to normalise depth into [0, 1].
-    pub depth_range: f64,
+    /// Maximum |w| coordinate among the vertices; used to normalise depth into [0, 1].
+    pub max_w: f64,
 }
 
 impl Shape {
@@ -67,7 +67,7 @@ impl Shape {
             vertices,
             edges,
             radius: 2.0,
-            depth_range: 2.0,
+            max_w: 1.0,
         }
     }
 
@@ -94,7 +94,7 @@ impl Shape {
             vertices,
             edges,
             radius: 1.0,
-            depth_range: 1.0,
+            max_w: 1.0,
         }
     }
 
@@ -127,7 +127,7 @@ impl Shape {
             vertices,
             edges,
             radius: 1.0,
-            depth_range: 1.0,
+            max_w: 1.0,
         }
     }
 
@@ -171,7 +171,7 @@ impl Shape {
             vertices,
             edges,
             radius: std::f64::consts::SQRT_2,
-            depth_range: std::f64::consts::SQRT_2,
+            max_w: 1.0,
         }
     }
 
@@ -208,7 +208,7 @@ impl Shape {
             vertices,
             edges,
             radius: 1.0,
-            depth_range: 1.0,
+            max_w: 1.0,
         }
     }
 
@@ -255,7 +255,7 @@ impl Shape {
             vertices,
             edges,
             radius: 8.0f64.sqrt(),
-            depth_range: 8.0f64.sqrt(),
+            max_w: 2.0,
         }
     }
 }

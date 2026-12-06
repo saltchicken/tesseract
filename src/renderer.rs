@@ -149,8 +149,9 @@ impl Polytope {
         let sx = cx + (px / p3) * scale;
         let sy = cy + (py / p3) * scale * CELL_ASPECT;
 
-        // Depth: normalise w1 into [0, 1].
-        let depth = ((w1 / self.shape.depth_range) + 1.0) / 2.0;
+        // Depth: the w-coordinate IS the 4D depth axis. Normalise by the shape's
+        // actual max |w| (not the circumradius) so the full [0,1] range is used.
+        let depth = (w1 / self.shape.max_w + 1.0) / 2.0;
 
         Projected {
             sx,
