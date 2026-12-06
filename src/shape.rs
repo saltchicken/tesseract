@@ -67,7 +67,7 @@ impl Shape {
             vertices,
             edges,
             radius: 2.0,
-            depth_range: std::f64::consts::SQRT_2,
+            depth_range: 2.0,
         }
     }
 

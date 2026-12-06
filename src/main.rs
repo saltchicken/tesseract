@@ -5,6 +5,8 @@
 //! Controls:
 //!   * `q` or `Esc` — quit
 //!   * `n` — cycle to the next shape
+//!   * Hold `Space` to tumble in a random 4D direction (release to stop)
+//!   * `r` — reset rotation to the initial state
 //!   * Resize the terminal window to re-fit the projection
 //!
 //! Configuration:
@@ -44,10 +46,10 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) ->
         .unwrap_or(0);
     let mut polytope = Polytope::new(width, height, config.clone(), initial_shape);
 
-    // Pre-roll a few frames so the shape is mid-rotation on first paint.
-    for _ in 0..config.preroll_frames {
-        polytope.tick();
-    }
+    // Pre-roll so the shape is mid-rotation on first paint (advance by the
+    // configured number of frames worth of time).
+    let preroll_dt = config.preroll_frames as f64 * config.frame_interval_ms as f64 / 1000.0;
+    polytope.tick(preroll_dt);
 
     let frame_interval = Duration::from_millis(config.frame_interval_ms);
     let mut last_frame = Instant::now();
@@ -56,11 +58,23 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) ->
         // Poll for input (non-blocking).
         if event::poll(Duration::ZERO)? {
             match event::read()? {
-                Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
-                    KeyCode::Char('q') | KeyCode::Esc => break,
-                    KeyCode::Char('n') => {
-                        shape_idx = (shape_idx + 1) % shapes.len();
-                        polytope.set_shape(shapes[shape_idx].clone());
+                Event::Key(key) => match key.kind {
+                    KeyEventKind::Press => match key.code {
+                        KeyCode::Char('q') | KeyCode::Esc => break,
+                        KeyCode::Char('n') => {
+                            shape_idx = (shape_idx + 1) % shapes.len();
+                            polytope.set_shape(shapes[shape_idx].clone());
+                        }
+                        KeyCode::Char(' ') => {
+                            polytope.randomize_held();
+                        }
+                        KeyCode::Char('r') => {
+                            polytope.reset();
+                        }
+                        _ => {}
+                    },
+                    KeyEventKind::Release if key.code == KeyCode::Char(' ') => {
+                        polytope.clear_held();
                     }
                     _ => {}
                 },
@@ -77,9 +91,12 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) ->
             std::thread::sleep(frame_interval - elapsed);
             continue;
         }
+        // Advance by the real elapsed time (clamped so a stall doesn't cause a
+        // big visual jump), making the animation frame-rate independent.
+        let dt = last_frame.elapsed().as_secs_f64().min(0.25);
         last_frame = Instant::now();
 
-        polytope.tick();
+        polytope.tick(dt);
         terminal.draw(|frame| {
             // Draw the wireframe.
             polytope.render(frame);
@@ -87,7 +104,10 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) ->
             // HUD: shape name + controls in a dim line at the top.
             let area = frame.area();
             if area.height > 0 {
-                let hud = format!(" {}  [n]ext  [q]uit ", polytope.shape_name());
+                let hud = format!(
+                    " {}  [n]ext  [r]eset  [q]uit  hold [space] to tumble ",
+                    polytope.shape_name()
+                );
                 let para = Paragraph::new(hud).style(Style::default().add_modifier(Modifier::DIM));
                 frame.render_widget(
                     para,

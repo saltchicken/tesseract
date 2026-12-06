@@ -1,9 +1,10 @@
-//! Generic 4D polytope renderer: rotates vertices in two 4D planes (XW, YZ),
+//! Generic 4D polytope renderer: rotates vertices in any of the six 4D planes,
 //! perspective-projects 4D → 3D → 2D, and draws a depth-shaded wireframe.
 //!
 //! The shape data (vertices + edges) comes from [`crate::shape::Shape`], so this
 //! module is agnostic to which polytope is being rendered.
 
+use rand::Rng;
 use ratatui::style::{Color, Modifier, Style};
 
 use crate::config::Config;
@@ -12,6 +13,15 @@ use crate::shape::Shape;
 /// Terminal character cells are typically ~2× taller than wide. Multiplying the
 /// projected y by this factor compensates so shapes look square on screen.
 const CELL_ASPECT: f64 = 0.5;
+
+/// Fixed indices for the six 4D rotation planes. The order is shared by the
+/// `angles`, `baseline`, and `held` arrays on [`Polytope`].
+pub const PLANE_XY: usize = 0;
+pub const PLANE_XZ: usize = 1;
+pub const PLANE_XW: usize = 2;
+pub const PLANE_YZ: usize = 3;
+pub const PLANE_YW: usize = 4;
+pub const PLANE_ZW: usize = 5;
 
 /// A single vertex after rotation and projection into screen space.
 #[derive(Clone, Copy)]
@@ -28,7 +38,15 @@ struct Projected {
 pub struct Polytope {
     width: u16,
     height: u16,
-    time: f64,
+    /// Current rotation angle (radians) in each of the six 4D planes, in the
+    /// fixed order [`PLANE_XY`], [`PLANE_XZ`], [`PLANE_XW`], [`PLANE_YZ`],
+    /// [`PLANE_YW`], [`PLANE_ZW`].
+    angles: [f64; 6],
+    /// Baseline angular velocity (radians/second) per plane; XW and YZ come from
+    /// config, the rest are 0.
+    baseline: [f64; 6],
+    /// Net interactive direction per plane in {-1, 0, 1}, driven by held keys.
+    held: [i8; 6],
     config: Config,
     shape: Shape,
 }
@@ -36,10 +54,15 @@ pub struct Polytope {
 impl Polytope {
     /// Create a renderer for the given shape, sized to the terminal.
     pub fn new(width: u16, height: u16, config: Config, shape: Shape) -> Self {
+        let mut baseline = [0.0f64; 6];
+        baseline[PLANE_XW] = config.speed_xw;
+        baseline[PLANE_YZ] = config.speed_yz;
         Self {
             width: width.max(1),
             height: height.max(1),
-            time: 0.0,
+            angles: [0.0; 6],
+            baseline,
+            held: [0; 6],
             config,
             shape,
         }
@@ -51,10 +74,10 @@ impl Polytope {
         self.height = height.max(1);
     }
 
-    /// Switch to a different shape, resetting the rotation clock.
+    /// Switch to a different shape, resetting the rotation angles.
     pub fn set_shape(&mut self, shape: Shape) {
         self.shape = shape;
-        self.time = 0.0;
+        self.angles = [0.0; 6];
     }
 
     /// The display name of the current shape.
@@ -62,19 +85,83 @@ impl Polytope {
         self.shape.name
     }
 
-    /// Advance the animation by one frame.
-    pub fn tick(&mut self) {
-        self.time += 1.0;
+    /// Randomize the rotation direction across all six planes. Each plane gets a
+    /// random sign (+1 or −1), producing a unique tumble direction in 4D space.
+    /// Call this when the user presses the tumble key.
+    pub fn randomize_held(&mut self) {
+        let mut rng = rand::rng();
+        for i in 0..6 {
+            self.held[i] = if rng.random_bool(0.5) { 1 } else { -1 };
+        }
     }
 
-    /// Rotate all vertices in the XW and YZ planes, then perspective-project
-    /// 4D → 3D → 2D into screen coordinates.
-    fn project(&self) -> Vec<Projected> {
-        let a = self.time * self.config.speed_xw;
-        let b = self.time * self.config.speed_yz;
-        let (ca, sa) = (a.cos(), a.sin());
-        let (cb, sb) = (b.cos(), b.sin());
+    /// Clear all interactive rotation directions (e.g. when the tumble key is
+    /// released). The baseline auto-rotation is unaffected.
+    pub fn clear_held(&mut self) {
+        self.held = [0; 6];
+    }
 
+    /// Reset the rotation to its initial state (angles zeroed, held cleared).
+    /// The baseline auto-rotation will naturally rebuild from zero.
+    pub fn reset(&mut self) {
+        self.angles = [0.0; 6];
+        self.held = [0; 6];
+    }
+
+    /// Advance the animation by `dt` seconds. Each plane's angle grows by its
+    /// baseline velocity plus any held-key contribution, scaled by `dt`.
+    pub fn tick(&mut self, dt: f64) {
+        for i in 0..6 {
+            let v = self.baseline[i] + self.held[i] as f64 * self.config.interactive_speed;
+            self.angles[i] += v * dt;
+        }
+    }
+
+    /// Rotate a 4D point in the plane spanned by axes `i` and `j` by `theta`.
+    fn apply_rotation(v: &mut [f64; 4], i: usize, j: usize, theta: f64) {
+        let (c, s) = (theta.cos(), theta.sin());
+        let (vi, vj) = (v[i], v[j]);
+        v[i] = vi * c - vj * s;
+        v[j] = vi * s + vj * c;
+    }
+
+    /// Rotate a vertex through all six planes (in fixed order), then
+    /// perspective-project 4D → 3D → 2D into screen coordinates.
+    fn project_vertex(&self, v: [f64; 4], cx: f64, cy: f64, scale: f64) -> Projected {
+        let mut p = v;
+        Self::apply_rotation(&mut p, 0, 1, self.angles[PLANE_XY]);
+        Self::apply_rotation(&mut p, 0, 2, self.angles[PLANE_XZ]);
+        Self::apply_rotation(&mut p, 0, 3, self.angles[PLANE_XW]);
+        Self::apply_rotation(&mut p, 1, 2, self.angles[PLANE_YZ]);
+        Self::apply_rotation(&mut p, 1, 3, self.angles[PLANE_YW]);
+        Self::apply_rotation(&mut p, 2, 3, self.angles[PLANE_ZW]);
+
+        let [x1, y1, z1, w1] = p;
+
+        // Perspective project 4D → 3D (divide by distance from the 4D eye).
+        let p4 = self.config.d4 - w1;
+        let px = x1 / p4;
+        let py = y1 / p4;
+        let pz = z1 / p4;
+
+        // Perspective project 3D → 2D (divide by distance from the 3D eye).
+        let p3 = self.config.d3 - pz;
+        let sx = cx + (px / p3) * scale;
+        let sy = cy + (py / p3) * scale * CELL_ASPECT;
+
+        // Depth: normalise w1 into [0, 1].
+        let depth = ((w1 / self.shape.depth_range) + 1.0) / 2.0;
+
+        Projected {
+            sx,
+            sy,
+            depth: depth.clamp(0.0, 1.0),
+        }
+    }
+
+    /// Rotate all vertices and perspective-project 4D → 3D → 2D into screen
+    /// coordinates.
+    fn project(&self) -> Vec<Projected> {
         let cx = self.width as f64 / 2.0;
         let cy = self.height as f64 / 2.0;
         // Uniform scale from the smaller dimension; normalised by the shape's
@@ -85,33 +172,7 @@ impl Polytope {
         self.shape
             .vertices
             .iter()
-            .map(|&[x, y, z, w]| {
-                // Rotate in the XW plane, then the YZ plane.
-                let x1 = x * ca - w * sa;
-                let w1 = x * sa + w * ca;
-                let y1 = y * cb - z * sb;
-                let z1 = y * sb + z * cb;
-
-                // Perspective project 4D → 3D (divide by distance from the 4D eye).
-                let p4 = self.config.d4 - w1;
-                let px = x1 / p4;
-                let py = y1 / p4;
-                let pz = z1 / p4;
-
-                // Perspective project 3D → 2D (divide by distance from the 3D eye).
-                let p3 = self.config.d3 - pz;
-                let sx = cx + (px / p3) * scale;
-                let sy = cy + (py / p3) * scale * CELL_ASPECT;
-
-                // Depth: normalise w1 into [0, 1].
-                let depth = ((w1 / self.shape.depth_range) + 1.0) / 2.0;
-
-                Projected {
-                    sx,
-                    sy,
-                    depth: depth.clamp(0.0, 1.0),
-                }
-            })
+            .map(|&v| self.project_vertex(v, cx, cy, scale))
             .collect()
     }
 
@@ -232,7 +293,7 @@ mod tests {
         for shape in Shape::all() {
             let mut p = Polytope::new(80, 24, Config::default(), shape);
             for _ in 0..10 {
-                p.tick();
+                p.tick(1.0 / 30.0);
             }
             for v in p.project() {
                 assert!(v.sx.is_finite(), "{}: sx not finite", p.shape_name());
@@ -252,7 +313,7 @@ mod tests {
             let mut p = Polytope::new(80, 24, Config::default(), shape);
             let before = p.project();
             for _ in 0..30 {
-                p.tick();
+                p.tick(1.0 / 30.0);
             }
             let after = p.project();
             let moved = before
@@ -264,10 +325,10 @@ mod tests {
     }
 
     #[test]
-    fn set_shape_resets_time() {
+    fn set_shape_resets_rotation() {
         let mut p = Polytope::new(80, 24, Config::default(), Shape::tesseract());
         for _ in 0..50 {
-            p.tick();
+            p.tick(1.0 / 30.0);
         }
         p.set_shape(Shape::five_cell());
         assert_eq!(p.shape_name(), "5-Cell");
@@ -280,7 +341,7 @@ mod tests {
     fn degenerate_one_by_one() {
         let mut p = Polytope::new(1, 1, Config::default(), Shape::twenty_four_cell());
         for _ in 0..20 {
-            p.tick();
+            p.tick(1.0 / 30.0);
         }
         for v in p.project() {
             assert!(v.sx.is_finite());
@@ -294,6 +355,68 @@ mod tests {
         p.resize(120, 40);
         assert_eq!(p.width, 120);
         assert_eq!(p.height, 40);
-        p.tick(); // must not panic
+        p.tick(1.0 / 30.0); // must not panic
+    }
+
+    #[test]
+    fn each_plane_rotates_the_shape() {
+        let base = Polytope::new(80, 24, Config::default(), Shape::tesseract());
+        let before = base.project();
+        for plane in 0..6usize {
+            let mut p = Polytope::new(80, 24, Config::default(), Shape::tesseract());
+            p.angles[plane] = 0.5;
+            let after = p.project();
+            let moved = before
+                .iter()
+                .zip(&after)
+                .any(|(a, b)| (a.sx - b.sx).abs() > 1e-6 || (a.sy - b.sy).abs() > 1e-6);
+            assert!(moved, "plane {plane} should rotate the shape");
+        }
+    }
+
+    #[test]
+    fn randomize_and_clear_held() {
+        let mut p = Polytope::new(80, 24, Config::default(), Shape::tesseract());
+        p.randomize_held();
+        // Every plane should have a non-zero direction.
+        for i in 0..6 {
+            assert!(
+                p.held[i] == 1 || p.held[i] == -1,
+                "plane {i} should be ±1 after randomize"
+            );
+        }
+        p.clear_held();
+        for i in 0..6 {
+            assert_eq!(p.held[i], 0, "plane {i} should be 0 after clear");
+        }
+    }
+
+    #[test]
+    fn depth_has_spread_under_full_rotation() {
+        for shape in Shape::all() {
+            let mut p = Polytope::new(80, 24, Config::default(), shape);
+            // Drive every plane interactively to exercise the full rotation group.
+            p.held = [1; 6];
+            for _ in 0..37 {
+                p.tick(0.1);
+            }
+            let depths: Vec<f64> = p.project().iter().map(|v| v.depth).collect();
+            let min = depths.iter().cloned().fold(f64::INFINITY, f64::min);
+            let max = depths.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            assert!(
+                (0.0..=1.0).contains(&min) && (0.0..=1.0).contains(&max),
+                "{}: depth out of [0,1] (min {} max {})",
+                p.shape_name(),
+                min,
+                max
+            );
+            assert!(
+                max - min > 0.1,
+                "{}: depth should have spread (min {} max {})",
+                p.shape_name(),
+                min,
+                max
+            );
+        }
     }
 }

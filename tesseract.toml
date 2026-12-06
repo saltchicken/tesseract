@@ -23,10 +23,12 @@ d4 = 2.5
 d3 = 3.0
 
 # --- Rotation -----------------------------------------------------------------
-# Rotation speed in the XW plane, radians per frame.
-speed_xw = 0.021
-# Rotation speed in the YZ plane, radians per frame.
-speed_yz = 0.017
+# Rotation speed in the XW plane, radians per second.
+speed_xw = 0.63
+# Rotation speed in the YZ plane, radians per second.
+speed_yz = 0.51
+# Rotation speed applied while a rotation key is held, radians per second.
+interactive_speed = 1.0
 
 # --- Sizing -------------------------------------------------------------------
 # Draw size relative to the smaller terminal dimension (1.0 fills the viewport).

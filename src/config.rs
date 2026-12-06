@@ -39,10 +39,12 @@ pub struct Config {
     pub d4: f64,
     /// Perspective distance for the 3D → 2D projection (eye depth along z).
     pub d3: f64,
-    /// Rotation speed in the XW plane, radians per frame.
+    /// Rotation speed in the XW plane, radians per second.
     pub speed_xw: f64,
-    /// Rotation speed in the YZ plane, radians per frame.
+    /// Rotation speed in the YZ plane, radians per second.
     pub speed_yz: f64,
+    /// Rotation speed applied while a rotation key is held, radians per second.
+    pub interactive_speed: f64,
     /// Draw size relative to the smaller terminal dimension (1.0 fills the viewport).
     /// A uniform scale is used so the shape keeps a 1:1 aspect ratio.
     pub scale: f64,
@@ -66,8 +68,9 @@ impl Default for Config {
             shape: "tesseract".to_string(),
             d4: 2.5,
             d3: 3.0,
-            speed_xw: 0.021,
-            speed_yz: 0.017,
+            speed_xw: 0.63,
+            speed_yz: 0.51,
+            interactive_speed: 1.0,
             scale: 1.0,
             frame_interval_ms: 33,
             preroll_frames: 15,
@@ -180,8 +183,9 @@ mod tests {
         assert_eq!(c.shape, "tesseract");
         assert_eq!(c.d4, 2.5);
         assert_eq!(c.d3, 3.0);
-        assert_eq!(c.speed_xw, 0.021);
-        assert_eq!(c.speed_yz, 0.017);
+        assert_eq!(c.speed_xw, 0.63);
+        assert_eq!(c.speed_yz, 0.51);
+        assert_eq!(c.interactive_speed, 1.0);
         assert_eq!(c.scale, 1.0);
         assert_eq!(c.frame_interval_ms, 33);
         assert_eq!(c.preroll_frames, 15);
