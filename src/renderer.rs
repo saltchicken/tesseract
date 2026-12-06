@@ -468,7 +468,7 @@ impl Polytope {
             let y = v.sy.round() as i32;
             if (0..area.width as i32).contains(&x) && (0..area.height as i32).contains(&y) {
                 let cell = &mut buf[(ox + x as u16, oy + y as u16)];
-                cell.set_char('@');
+                cell.set_char(self.glyph(v.depth));
                 cell.set_style(self.style(v.depth));
             }
         }

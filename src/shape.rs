@@ -30,6 +30,11 @@ impl Shape {
             Self::twenty_four_cell(),
             Self::six_hundred_cell(),
             Self::one_hundred_twenty_cell(),
+            Self::tetrahedron_prism(),
+            Self::octahedron_prism(),
+            Self::icosahedron_prism(),
+            Self::dodecahedron_prism(),
+            Self::truncated_tesseract(),
         ]
     }
 
@@ -284,6 +289,181 @@ impl Shape {
             max_w: 2.0,
         }
     }
+
+    // ─── Prisms (product of a 3D polyhedron with a line segment) ─────────────
+
+    /// 8 vertices, 16 edges. Prism over a tetrahedron.
+    pub fn tetrahedron_prism() -> Self {
+        prism(&tetrahedron())
+    }
+
+    /// 12 vertices, 30 edges. Prism over an octahedron.
+    pub fn octahedron_prism() -> Self {
+        prism(&octahedron())
+    }
+
+    /// 24 vertices, 72 edges. Prism over an icosahedron.
+    pub fn icosahedron_prism() -> Self {
+        prism(&icosahedron())
+    }
+
+    /// 40 vertices, 80 edges. Prism over a dodecahedron.
+    pub fn dodecahedron_prism() -> Self {
+        prism(&dodecahedron())
+    }
+
+    /// 64 vertices, 128 edges. The truncated tesseract: a uniform 4-polytope
+    /// obtained by cutting off the 16 vertices of the tesseract. Each vertex has
+    /// exactly one coordinate of magnitude √2−1 and the other three of magnitude 1.
+    pub fn truncated_tesseract() -> Self {
+        let s = std::f64::consts::SQRT_2 - 1.0;
+        let mut vertices = Vec::with_capacity(64);
+        for small_pos in 0..4 {
+            let others: Vec<usize> = (0..4).filter(|&i| i != small_pos).collect();
+            for small_sign in [-1.0f64, 1.0] {
+                for combo in 0..8u32 {
+                    let mut v = [0.0f64; 4];
+                    v[small_pos] = small_sign * s;
+                    for (k, &pos) in others.iter().enumerate() {
+                        v[pos] = if combo & (1 << k) == 0 { -1.0 } else { 1.0 };
+                    }
+                    vertices.push(v);
+                }
+            }
+        }
+        let edges = edges_by_min_distance(&vertices);
+        Self {
+            name: "Truncated Tesseract",
+            vertices,
+            edges,
+            radius: (s * s + 3.0).sqrt(),
+            max_w: 1.0,
+        }
+    }
+}
+
+// ─── Prisms: 3D base polyhedra + prism construction ──────────────────────────
+
+/// A 3D polyhedron (vertices + edges) used as the base of a 4D prism.
+struct Polyhedron {
+    name: &'static str,
+    vertices: Vec<[f64; 3]>,
+    edges: Vec<(usize, usize)>,
+    radius: f64,
+}
+
+/// Build a 4D prism over a 3D polyhedron: two copies of the base at w = ±1,
+/// connected by vertical edges. Every base edge appears in both layers.
+fn prism(base: &Polyhedron) -> Shape {
+    let n = base.vertices.len();
+    let mut vertices = Vec::with_capacity(2 * n);
+    for v in &base.vertices {
+        vertices.push([v[0], v[1], v[2], 1.0]);
+    }
+    for v in &base.vertices {
+        vertices.push([v[0], v[1], v[2], -1.0]);
+    }
+    let mut edges = Vec::with_capacity(2 * base.edges.len() + n);
+    for &(i, j) in &base.edges {
+        edges.push((i, j));
+        edges.push((n + i, n + j));
+    }
+    for i in 0..n {
+        edges.push((i, n + i));
+    }
+    Shape {
+        name: base.name,
+        vertices,
+        edges,
+        radius: (base.radius * base.radius + 1.0).sqrt(),
+        max_w: 1.0,
+    }
+}
+
+/// Tetrahedron: 4 vertices, 6 edges.
+fn tetrahedron() -> Polyhedron {
+    Polyhedron {
+        name: "Tetrahedron Prism",
+        vertices: vec![
+            [1.0, 1.0, 1.0],
+            [1.0, -1.0, -1.0],
+            [-1.0, 1.0, -1.0],
+            [-1.0, -1.0, 1.0],
+        ],
+        edges: vec![(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)],
+        radius: 3.0f64.sqrt(),
+    }
+}
+
+/// Octahedron: 6 vertices, 12 edges (all pairs except antipodal).
+fn octahedron() -> Polyhedron {
+    let vertices = vec![
+        [1.0, 0.0, 0.0],
+        [-1.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0],
+        [0.0, -1.0, 0.0],
+        [0.0, 0.0, 1.0],
+        [0.0, 0.0, -1.0],
+    ];
+    let vertices4: Vec<[f64; 4]> = vertices.iter().map(|v| [v[0], v[1], v[2], 0.0]).collect();
+    let edges = edges_by_min_distance(&vertices4);
+    Polyhedron {
+        name: "Octahedron Prism",
+        vertices,
+        edges,
+        radius: 1.0,
+    }
+}
+
+/// Icosahedron: 12 vertices, 30 edges.
+fn icosahedron() -> Polyhedron {
+    let phi = (1.0 + 5.0f64.sqrt()) / 2.0;
+    let mut vertices = Vec::with_capacity(12);
+    for a in [-1.0f64, 1.0] {
+        for b in [-1.0f64, 1.0] {
+            vertices.push([0.0, a, b * phi]);
+            vertices.push([a, b * phi, 0.0]);
+            vertices.push([a * phi, 0.0, b]);
+        }
+    }
+    // Embed at w = 0 and reuse the 4D min-distance edge finder (coplanar ⇒ 3D distance).
+    let vertices4: Vec<[f64; 4]> = vertices.iter().map(|v| [v[0], v[1], v[2], 0.0]).collect();
+    let edges = edges_by_min_distance(&vertices4);
+    Polyhedron {
+        name: "Icosahedron Prism",
+        vertices,
+        edges,
+        radius: (1.0 + phi * phi).sqrt(),
+    }
+}
+
+/// Dodecahedron: 20 vertices, 30 edges.
+fn dodecahedron() -> Polyhedron {
+    let phi = (1.0 + 5.0f64.sqrt()) / 2.0;
+    let inv_phi = 1.0 / phi;
+    let mut vertices = Vec::with_capacity(20);
+    for a in [-1.0f64, 1.0] {
+        for b in [-1.0f64, 1.0] {
+            for c in [-1.0f64, 1.0] {
+                vertices.push([a, b, c]);
+            }
+        }
+    }
+    for a in [-1.0f64, 1.0] {
+        for b in [-1.0f64, 1.0] {
+            vertices.push([0.0, a * inv_phi, b * phi]);
+            vertices.push([a * inv_phi, b * phi, 0.0]);
+            vertices.push([a * phi, 0.0, b * inv_phi]);
+        }
+    }
+    let vertices4: Vec<[f64; 4]> = vertices.iter().map(|v| [v[0], v[1], v[2], 0.0]).collect();
+    let edges = edges_by_min_distance(&vertices4);
+    Polyhedron {
+        name: "Dodecahedron Prism",
+        vertices,
+        edges,
+        radius: 3.0f64.sqrt(),
+    }
 }
 
 // ─── Vertex-orbit helpers ──────────────────────────────────────────────────────
@@ -437,6 +617,41 @@ mod tests {
     }
 
     #[test]
+    fn tetrahedron_prism_counts() {
+        let s = Shape::tetrahedron_prism();
+        assert_eq!(s.vertices.len(), 8);
+        assert_eq!(s.edges.len(), 16);
+    }
+
+    #[test]
+    fn octahedron_prism_counts() {
+        let s = Shape::octahedron_prism();
+        assert_eq!(s.vertices.len(), 12);
+        assert_eq!(s.edges.len(), 30);
+    }
+
+    #[test]
+    fn icosahedron_prism_counts() {
+        let s = Shape::icosahedron_prism();
+        assert_eq!(s.vertices.len(), 24);
+        assert_eq!(s.edges.len(), 72);
+    }
+
+    #[test]
+    fn dodecahedron_prism_counts() {
+        let s = Shape::dodecahedron_prism();
+        assert_eq!(s.vertices.len(), 40);
+        assert_eq!(s.edges.len(), 80);
+    }
+
+    #[test]
+    fn truncated_tesseract_counts() {
+        let s = Shape::truncated_tesseract();
+        assert_eq!(s.vertices.len(), 64);
+        assert_eq!(s.edges.len(), 128);
+    }
+
+    #[test]
     fn by_name_lookup() {
         assert!(Shape::by_name("tesseract").is_some());
         assert!(Shape::by_name("5-cell").is_some());
@@ -444,6 +659,11 @@ mod tests {
         assert!(Shape::by_name("24-cell").is_some());
         assert!(Shape::by_name("600-cell").is_some());
         assert!(Shape::by_name("120-cell").is_some());
+        assert!(Shape::by_name("tetrahedron prism").is_some());
+        assert!(Shape::by_name("octahedron prism").is_some());
+        assert!(Shape::by_name("icosahedron prism").is_some());
+        assert!(Shape::by_name("dodecahedron prism").is_some());
+        assert!(Shape::by_name("truncated tesseract").is_some());
         assert!(Shape::by_name("nonexistent").is_none());
     }
 

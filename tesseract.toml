@@ -12,7 +12,9 @@
 # the `[[glyphs]]` rules are grouped at the bottom of this file.
 
 # --- Shape --------------------------------------------------------------------
-# Which polytope to render. Options: "tesseract", "5-cell", "16-cell", "24-cell".
+# Which polytope to render. Options: "tesseract", "5-cell", "16-cell", "24-cell",
+# "600-cell", "120-cell", "tetrahedron prism", "octahedron prism",
+# "icosahedron prism", "dodecahedron prism", "truncated tesseract".
 # Press 'n' in the app to cycle through all shapes at runtime.
 shape = "tesseract"
 
@@ -31,12 +33,12 @@ speed_yz = 0.51
 interactive_speed = 1.0
 # Global multiplier applied to ALL rotation speeds (baseline and interactive).
 # 1.0 = as configured above, 2.0 = twice as fast, 0.5 = half speed.
-speed_scale = 0.10
+speed_scale = 0.6
 
 # --- Sizing -------------------------------------------------------------------
 # Draw size relative to the smaller terminal dimension (1.0 fills the viewport).
 # A uniform scale is used so the shape keeps a 1:1 aspect ratio.
-scale = 5.0
+scale = 2.0
 
 # --- Frame pacing -------------------------------------------------------------
 # Target frame interval in milliseconds (~33 ms ≈ 30 FPS).

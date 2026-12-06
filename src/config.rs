@@ -33,7 +33,8 @@ pub struct GlyphStep {
 #[serde(default)]
 pub struct Config {
     /// Shape name to render (e.g. "tesseract", "5-cell", "16-cell", "24-cell",
-    /// "600-cell", "120-cell").
+    /// "600-cell", "120-cell", "tetrahedron prism", "octahedron prism",
+    /// "icosahedron prism", "dodecahedron prism", "truncated tesseract").
     pub shape: String,
     /// Perspective distance for the 4D → 3D projection (eye depth along w).
     pub d4: f64,
