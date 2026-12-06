@@ -102,14 +102,14 @@ impl Shape {
     /// (positive and negative). All pairs are connected except antipodal ones.
     pub fn sixteen_cell() -> Self {
         let vertices = vec![
-            [ 1.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
             [-1.0, 0.0, 0.0, 0.0],
-            [ 0.0, 1.0, 0.0, 0.0],
-            [ 0.0, -1.0, 0.0, 0.0],
-            [ 0.0, 0.0, 1.0, 0.0],
-            [ 0.0, 0.0, -1.0, 0.0],
-            [ 0.0, 0.0, 0.0, 1.0],
-            [ 0.0, 0.0, 0.0, -1.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, -1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 0.0, 0.0, -1.0],
         ];
         // All pairs except antipodal (vertex i is antipodal to vertex i ^ 7).
         let mut edges = Vec::with_capacity(24);
@@ -220,7 +220,13 @@ mod tests {
         for shape in Shape::all() {
             let n = shape.vertices.len();
             for &(i, j) in &shape.edges {
-                assert!(i < n && j < n, "edge ({}, {}) out of range for {}", i, j, shape.name);
+                assert!(
+                    i < n && j < n,
+                    "edge ({}, {}) out of range for {}",
+                    i,
+                    j,
+                    shape.name
+                );
                 assert_ne!(i, j, "self-loop in {}", shape.name);
             }
         }

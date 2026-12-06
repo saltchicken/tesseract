@@ -23,10 +23,10 @@ use std::time::{Duration, Instant};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use crossterm::execute;
 use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
+use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::Paragraph;
-use ratatui::Terminal;
 
 use config::Config;
 use renderer::Polytope;
@@ -35,14 +35,14 @@ use shape::Shape;
 fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) -> io::Result<()> {
     let (width, height) = terminal.size()?.into();
 
-    // Load initial shape from config (falls back to tesseract).
+    // Load initial shape from config (falls back to the first shape).
     let shapes = Shape::all();
-    let initial_idx = shapes
+    let initial_shape = Shape::by_name(&config.shape).unwrap_or_else(|| shapes[0].clone());
+    let mut shape_idx = shapes
         .iter()
-        .position(|s| s.name.eq_ignore_ascii_case(&config.shape))
+        .position(|s| s.name == initial_shape.name)
         .unwrap_or(0);
-    let mut shape_idx = initial_idx;
-    let mut polytope = Polytope::new(width, height, config.clone(), shapes[shape_idx].clone());
+    let mut polytope = Polytope::new(width, height, config.clone(), initial_shape);
 
     // Pre-roll a few frames so the shape is mid-rotation on first paint.
     for _ in 0..config.preroll_frames {
@@ -87,13 +87,8 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) ->
             // HUD: shape name + controls in a dim line at the top.
             let area = frame.area();
             if area.height > 0 {
-                let hud = format!(
-                    " {}  [n]ext  [q]uit ",
-                    polytope.shape_name()
-                );
-                let para = Paragraph::new(hud).style(
-                    Style::default().add_modifier(Modifier::DIM),
-                );
+                let hud = format!(" {}  [n]ext  [q]uit ", polytope.shape_name());
+                let para = Paragraph::new(hud).style(Style::default().add_modifier(Modifier::DIM));
                 frame.render_widget(
                     para,
                     ratatui::layout::Rect::new(area.x, area.y, area.width, 1),
