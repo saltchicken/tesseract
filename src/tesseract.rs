@@ -18,6 +18,10 @@ const VERTS: usize = 16;
 /// Number of edges of a tesseract (4 · 2^3) — likewise structural.
 const EDGES: usize = 32;
 
+/// Terminal character cells are typically ~2× taller than wide. Multiplying the
+/// projected y by this factor compensates so the shape looks square on screen.
+const CELL_ASPECT: f64 = 0.5;
+
 /// A single tesseract vertex after rotation and projection.
 #[derive(Clone, Copy)]
 struct Projected {
@@ -115,7 +119,7 @@ impl Tesseract {
             // Perspective project 3D → 2D (divide by distance from the 3D eye).
             let p3 = self.config.d3 - pz;
             let sx = cx + (px / p3) * scale;
-            let sy = cy + (py / p3) * scale;
+            let sy = cy + (py / p3) * scale * CELL_ASPECT;
 
             // Depth: normalise w1 (≈ [-depth_range, depth_range]) into [0, 1].
             let depth = ((w1 / self.config.depth_range) + 1.0) / 2.0;
