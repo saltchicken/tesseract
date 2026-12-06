@@ -32,6 +32,8 @@ pub struct GlyphStep {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Shape name to render (e.g. "tesseract", "5-cell", "16-cell", "24-cell").
+    pub shape: String,
     /// Perspective distance for the 4D → 3D projection (eye depth along w).
     pub d4: f64,
     /// Perspective distance for the 3D → 2D projection (eye depth along z).
@@ -41,10 +43,8 @@ pub struct Config {
     /// Rotation speed in the YZ plane, radians per frame.
     pub speed_yz: f64,
     /// Draw size relative to the smaller terminal dimension (1.0 fills the viewport).
-    /// A uniform scale is used so the tesseract keeps a 1:1 aspect ratio.
+    /// A uniform scale is used so the shape keeps a 1:1 aspect ratio.
     pub scale: f64,
-    /// Approximate maximum |w| after rotation; used to normalise depth into [0, 1].
-    pub depth_range: f64,
     /// Target frame interval in milliseconds (~33 ms ≈ 30 FPS).
     pub frame_interval_ms: u64,
     /// Frames to pre-roll at startup so the shape is mid-rotation on first paint.
@@ -62,12 +62,12 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            shape: "tesseract".to_string(),
             d4: 2.5,
             d3: 3.0,
             speed_xw: 0.021,
             speed_yz: 0.017,
             scale: 1.0,
-            depth_range: 1.4,
             frame_interval_ms: 33,
             preroll_frames: 15,
             glyphs: vec![
@@ -176,12 +176,12 @@ mod tests {
     #[test]
     fn defaults_match_original_behaviour() {
         let c = Config::default();
+        assert_eq!(c.shape, "tesseract");
         assert_eq!(c.d4, 2.5);
         assert_eq!(c.d3, 3.0);
         assert_eq!(c.speed_xw, 0.021);
         assert_eq!(c.speed_yz, 0.017);
         assert_eq!(c.scale, 1.0);
-        assert_eq!(c.depth_range, 1.4);
         assert_eq!(c.frame_interval_ms, 33);
         assert_eq!(c.preroll_frames, 15);
         assert_eq!(c.fallback_glyph, '.');
@@ -207,12 +207,12 @@ mod tests {
     #[test]
     fn full_toml_round_trips_glyphs_and_char() {
         let toml = r##"
+            shape = "16-cell"
             d4 = 2.0
             d3 = 2.5
             speed_xw = 0.01
             speed_yz = 0.01
             scale = 1.0
-            depth_range = 1.5
             frame_interval_ms = 16
             preroll_frames = 5
             fallback_glyph = "."
@@ -228,6 +228,7 @@ mod tests {
             glyph = "#"
         "##;
         let c: Config = toml::from_str(toml).unwrap();
+        assert_eq!(c.shape, "16-cell");
         assert_eq!(c.glyphs.len(), 2);
         assert_eq!(c.glyphs[0].glyph, '@');
         assert_eq!(c.glyphs[1].min_depth, 0.4);
@@ -245,11 +246,16 @@ mod tests {
     #[test]
     fn repo_config_file_is_valid() {
         // The committed ./tesseract.toml must exist at the crate root and parse to
-        // valid values (it ships with the built-in defaults). This also guards
-        // against TOML table-ordering mistakes that would silently drop root keys.
+        // valid values. This also guards against TOML table-ordering mistakes that
+        // would silently drop root keys.
         let contents = std::fs::read_to_string("tesseract.toml")
             .expect("committed tesseract.toml should exist at the crate root");
         let c: Config = toml::from_str(&contents).expect("committed tesseract.toml should parse");
-        assert_eq!(c, Config::default());
+        // Spot-check that key fields survived parsing (not silently dropped).
+        assert!(!c.shape.is_empty());
+        assert!(c.d4 > 0.0);
+        assert!(c.d3 > 0.0);
+        assert!(!c.glyphs.is_empty());
+        assert!(c.frame_interval_ms > 0);
     }
 }

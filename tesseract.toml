@@ -11,6 +11,11 @@
 # NOTE: In TOML, all root-level keys must appear *before* any [[table]] header, so
 # the `[[glyphs]]` rules are grouped at the bottom of this file.
 
+# --- Shape --------------------------------------------------------------------
+# Which polytope to render. Options: "tesseract", "5-cell", "16-cell", "24-cell".
+# Press 'n' in the app to cycle through all shapes at runtime.
+shape = "tesseract"
+
 # --- Projection ---------------------------------------------------------------
 # Perspective distance for the 4D → 3D projection (eye depth along w).
 d4 = 2.5
@@ -23,12 +28,10 @@ speed_xw = 0.021
 # Rotation speed in the YZ plane, radians per frame.
 speed_yz = 0.017
 
-# --- Sizing & depth -----------------------------------------------------------
+# --- Sizing -------------------------------------------------------------------
 # Draw size relative to the smaller terminal dimension (1.0 fills the viewport).
-# A uniform scale is used so the tesseract keeps a 1:1 aspect ratio.
+# A uniform scale is used so the shape keeps a 1:1 aspect ratio.
 scale = 2.0
-# Approximate maximum |w| after rotation; used to normalise depth into [0, 1].
-depth_range = 1.4
 
 # --- Frame pacing -------------------------------------------------------------
 # Target frame interval in milliseconds (~33 ms ≈ 30 FPS).
