@@ -1,0 +1,239 @@
+//! Runtime-tunable parameters for the tesseract, loaded from an optional TOML
+//! config file.
+//!
+//! Every value has a sensible default that reproduces the original hard-coded
+//! behaviour, so the app runs out of the box — drop in a config file to tweak the
+//! look and feel without recompiling. The first existing file in this order wins:
+//!
+//!   1. `$TESSERACT_CONFIG` — an explicit path (handy for testing / one-off overrides)
+//!   2. `./tesseract.toml`  — a local override next to where you launch the app
+//!   3. `$XDG_CONFIG_HOME/tesseract/config.toml` (or `~/.config/tesseract/config.toml`)
+//!
+//! A missing file is fine (defaults are used); an unreadable or malformed file
+//! prints a warning to stderr and also falls back to defaults rather than aborting.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+/// A single depth → glyph rule: when `depth > min_depth`, draw `glyph`.
+///
+/// Rules are evaluated top-to-bottom and the first match wins, so list them from
+/// the highest threshold (nearest) to the lowest.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct GlyphStep {
+    /// Minimum depth (exclusive) required to use this glyph.
+    pub min_depth: f64,
+    /// The character drawn for depths above `min_depth`.
+    pub glyph: char,
+}
+
+/// All tunable parameters of the tesseract animation.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    /// Perspective distance for the 4D → 3D projection (eye depth along w).
+    pub d4: f64,
+    /// Perspective distance for the 3D → 2D projection (eye depth along z).
+    pub d3: f64,
+    /// Rotation speed in the XW plane, radians per frame.
+    pub speed_xw: f64,
+    /// Rotation speed in the YZ plane, radians per frame.
+    pub speed_yz: f64,
+    /// Draw size relative to each terminal dimension (1.0 fills the viewport).
+    pub scale: f64,
+    /// Approximate maximum |w| after rotation; used to normalise depth into [0, 1].
+    pub depth_range: f64,
+    /// Target frame interval in milliseconds (~33 ms ≈ 30 FPS).
+    pub frame_interval_ms: u64,
+    /// Frames to pre-roll at startup so the shape is mid-rotation on first paint.
+    pub preroll_frames: u32,
+    /// Depth → glyph rules, evaluated top-to-bottom (first match wins).
+    pub glyphs: Vec<GlyphStep>,
+    /// Glyph used when no rule matches (the farthest depth).
+    pub fallback_glyph: char,
+    /// Depths at or above this are drawn bold (near / bright).
+    pub bold_threshold: f64,
+    /// Depths at or below this are drawn dim (far / dark).
+    pub dim_threshold: f64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            d4: 2.5,
+            d3: 3.0,
+            speed_xw: 0.021,
+            speed_yz: 0.017,
+            scale: 1.0,
+            depth_range: 1.4,
+            frame_interval_ms: 33,
+            preroll_frames: 15,
+            glyphs: vec![
+                GlyphStep {
+                    min_depth: 0.78,
+                    glyph: '@',
+                },
+                GlyphStep {
+                    min_depth: 0.62,
+                    glyph: '#',
+                },
+                GlyphStep {
+                    min_depth: 0.48,
+                    glyph: '%',
+                },
+                GlyphStep {
+                    min_depth: 0.34,
+                    glyph: '+',
+                },
+                GlyphStep {
+                    min_depth: 0.2,
+                    glyph: ':',
+                },
+            ],
+            fallback_glyph: '.',
+            bold_threshold: 0.62,
+            dim_threshold: 0.34,
+        }
+    }
+}
+
+impl Config {
+    /// Load configuration from the first existing file in the documented search
+    /// order, falling back to [`Config::default()`] if none is found or a file
+    /// fails to read/parse (a warning is printed in that case).
+    pub fn load() -> Self {
+        match Self::find_config_path() {
+            Some(path) => Self::from_path(&path),
+            None => Self::default(),
+        }
+    }
+
+    /// Read and parse the config file at `path`, falling back to defaults (with a
+    /// warning) if it can't be read or parsed.
+    fn from_path(path: &Path) -> Self {
+        match std::fs::read_to_string(path) {
+            Ok(contents) => match toml::from_str::<Config>(&contents) {
+                Ok(config) => config,
+                Err(err) => {
+                    eprintln!(
+                        "warning: could not parse {} ({err}); using defaults",
+                        path.display()
+                    );
+                    Self::default()
+                }
+            },
+            Err(err) => {
+                eprintln!(
+                    "warning: could not read {} ({err}); using defaults",
+                    path.display()
+                );
+                Self::default()
+            }
+        }
+    }
+
+    /// Resolve the config file path, or `None` if no candidate exists.
+    fn find_config_path() -> Option<PathBuf> {
+        // 1. Explicit override via environment variable (used even if missing, so a
+        //    bad path surfaces a clear warning instead of silently using defaults).
+        if let Ok(explicit) = std::env::var("TESSERACT_CONFIG") {
+            return Some(PathBuf::from(explicit));
+        }
+
+        // 2. Local file next to the launch directory.
+        let local = PathBuf::from("tesseract.toml");
+        if local.is_file() {
+            return Some(local);
+        }
+
+        // 3. XDG / home config directory.
+        let config_dir = std::env::var("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .ok()
+            .filter(|dir| dir.is_absolute())
+            .or_else(|| std::env::var("HOME").map(|home| PathBuf::from(home).join(".config")).ok());
+        if let Some(dir) = config_dir {
+            let candidate = dir.join("tesseract").join("config.toml");
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defaults_match_original_behaviour() {
+        let c = Config::default();
+        assert_eq!(c.d4, 2.5);
+        assert_eq!(c.d3, 3.0);
+        assert_eq!(c.speed_xw, 0.021);
+        assert_eq!(c.speed_yz, 0.017);
+        assert_eq!(c.scale, 1.0);
+        assert_eq!(c.depth_range, 1.4);
+        assert_eq!(c.frame_interval_ms, 33);
+        assert_eq!(c.preroll_frames, 15);
+        assert_eq!(c.fallback_glyph, '.');
+        assert_eq!(c.bold_threshold, 0.62);
+        assert_eq!(c.dim_threshold, 0.34);
+        assert_eq!(c.glyphs.len(), 5);
+    }
+
+    #[test]
+    fn partial_toml_fills_missing_fields_with_defaults() {
+        let toml = "d4 = 3.0\nscale = 0.8\n";
+        let c: Config = toml::from_str(toml).unwrap();
+        assert_eq!(c.d4, 3.0);
+        assert_eq!(c.scale, 0.8);
+        // Everything else should fall back to defaults.
+        let d = Config::default();
+        assert_eq!(c.d3, d.d3);
+        assert_eq!(c.speed_xw, d.speed_xw);
+        assert_eq!(c.fallback_glyph, d.fallback_glyph);
+        assert_eq!(c.glyphs.len(), d.glyphs.len());
+    }
+
+    #[test]
+    fn full_toml_round_trips_glyphs_and_char() {
+        let toml = r##"
+            d4 = 2.0
+            d3 = 2.5
+            speed_xw = 0.01
+            speed_yz = 0.01
+            scale = 1.0
+            depth_range = 1.5
+            frame_interval_ms = 16
+            preroll_frames = 5
+            fallback_glyph = "."
+            bold_threshold = 0.8
+            dim_threshold = 0.3
+
+            [[glyphs]]
+            min_depth = 0.9
+            glyph = "@"
+
+            [[glyphs]]
+            min_depth = 0.4
+            glyph = "#"
+        "##;
+        let c: Config = toml::from_str(toml).unwrap();
+        assert_eq!(c.glyphs.len(), 2);
+        assert_eq!(c.glyphs[0].glyph, '@');
+        assert_eq!(c.glyphs[1].min_depth, 0.4);
+        assert_eq!(c.fallback_glyph, '.');
+        assert_eq!(c.bold_threshold, 0.8);
+        assert_eq!(c.dim_threshold, 0.3);
+    }
+
+    #[test]
+    fn from_missing_path_falls_back_to_defaults() {
+        let c = Config::from_path(Path::new("/nonexistent/tesseract-config-test.toml"));
+        assert_eq!(c, Config::default());
+    }
+}

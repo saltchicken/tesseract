@@ -10,23 +10,13 @@
 
 use ratatui::style::{Color, Modifier, Style};
 
-/// Number of vertices of a tesseract (2^4).
+use crate::config::Config;
+
+/// Number of vertices of a tesseract (2^4) — a structural invariant of the 4D
+/// hypercube, not a tunable parameter.
 const VERTS: usize = 16;
-/// Number of edges of a tesseract (4 · 2^3).
+/// Number of edges of a tesseract (4 · 2^3) — likewise structural.
 const EDGES: usize = 32;
-
-/// Perspective distance for the 4D → 3D projection.
-const D4: f64 = 2.5;
-/// Perspective distance for the 3D → 2D projection.
-const D3: f64 = 3.0;
-
-/// Rotation speeds (radians per frame) in the XW and YZ planes.
-const SPEED_XW: f64 = 0.021;
-const SPEED_YZ: f64 = 0.017;
-
-/// Draw size relative to each terminal dimension (applied independently to x and y
-/// so the tesseract fills both width and height of the viewport).
-const SCALE: f64 = 0.8;
 
 /// A single tesseract vertex after rotation and projection.
 #[derive(Clone, Copy)]
@@ -44,14 +34,17 @@ pub struct Tesseract {
     width: u16,
     height: u16,
     time: f64,
+    config: Config,
 }
 
 impl Tesseract {
-    pub fn new(width: u16, height: u16) -> Self {
+    /// Create a tesseract sized to the given terminal dimensions.
+    pub fn with_config(width: u16, height: u16, config: Config) -> Self {
         Self {
             width: width.max(1),
             height: height.max(1),
             time: 0.0,
+            config,
         }
     }
 
@@ -85,15 +78,15 @@ impl Tesseract {
 
     /// Rotate all 16 vertices and perspective-project them to screen space.
     fn project(&self) -> [Projected; VERTS] {
-        let a = self.time * SPEED_XW;
-        let b = self.time * SPEED_YZ;
+        let a = self.time * self.config.speed_xw;
+        let b = self.time * self.config.speed_yz;
         let (ca, sa) = (a.cos(), a.sin());
         let (cb, sb) = (b.cos(), b.sin());
 
         let cx = self.width as f64 / 2.0;
         let cy = self.height as f64 / 2.0;
-        let scale_x = self.width as f64 * SCALE;
-        let scale_y = self.height as f64 * SCALE;
+        let scale_x = self.width as f64 * self.config.scale;
+        let scale_y = self.height as f64 * self.config.scale;
 
         let mut out = [Projected {
             sx: 0.0,
@@ -114,18 +107,18 @@ impl Tesseract {
             let z1 = y * sb + z * cb;
 
             // Perspective project 4D → 3D (divide by distance from the 4D eye).
-            let p4 = D4 - w1;
+            let p4 = self.config.d4 - w1;
             let px = x1 / p4;
             let py = y1 / p4;
             let pz = z1 / p4;
 
             // Perspective project 3D → 2D (divide by distance from the 3D eye).
-            let p3 = D3 - pz;
+            let p3 = self.config.d3 - pz;
             let sx = cx + (px / p3) * scale_x;
             let sy = cy + (py / p3) * scale_y;
 
-            // Depth: normalise w1 (≈ [-1.4, 1.4]) into [0, 1]; higher = nearer.
-            let depth = ((w1 / 1.4) + 1.0) / 2.0;
+            // Depth: normalise w1 (≈ [-depth_range, depth_range]) into [0, 1].
+            let depth = ((w1 / self.config.depth_range) + 1.0) / 2.0;
 
             *slot = Projected {
                 sx,
@@ -137,29 +130,22 @@ impl Tesseract {
     }
 
     /// Pick a glyph for a given depth in [0, 1] — dense when near, sparse when far.
-    fn glyph(depth: f64) -> char {
-        if depth > 0.78 {
-            '@'
-        } else if depth > 0.62 {
-            '#'
-        } else if depth > 0.48 {
-            '%'
-        } else if depth > 0.34 {
-            '+'
-        } else if depth > 0.2 {
-            ':'
-        } else {
-            '.'
-        }
+    fn glyph(&self, depth: f64) -> char {
+        self.config
+            .glyphs
+            .iter()
+            .find(|step| depth > step.min_depth)
+            .map(|step| step.glyph)
+            .unwrap_or(self.config.fallback_glyph)
     }
 
     /// Depth shading using the terminal's own foreground colour — no custom RGB, so it
     /// adapts to whatever theme the user has set. Near parts are bold (bright), far
     /// parts are dimmed; the glyph density (see [`Self::glyph`]) reinforces the cue.
-    fn style(depth: f64) -> Style {
-        let modifier = if depth >= 0.62 {
+    fn style(&self, depth: f64) -> Style {
+        let modifier = if depth >= self.config.bold_threshold {
             Modifier::BOLD
-        } else if depth <= 0.34 {
+        } else if depth <= self.config.dim_threshold {
             Modifier::DIM
         } else {
             Modifier::empty()
@@ -217,8 +203,8 @@ impl Tesseract {
                 let d = da + (db - da) * t;
                 if (0..area.width as i32).contains(&x) && (0..area.height as i32).contains(&y) {
                     let cell = &mut buf[(ox + x as u16, oy + y as u16)];
-                    cell.set_char(Self::glyph(d));
-                    cell.set_style(Self::style(d));
+                    cell.set_char(self.glyph(d));
+                    cell.set_style(self.style(d));
                 }
                 if x == x1 && y == y1 {
                     break;
@@ -243,7 +229,7 @@ impl Tesseract {
             if (0..area.width as i32).contains(&x) && (0..area.height as i32).contains(&y) {
                 let cell = &mut buf[(ox + x as u16, oy + y as u16)];
                 cell.set_char('@');
-                cell.set_style(Self::style(v.depth));
+                cell.set_style(self.style(v.depth));
             }
         }
     }
@@ -255,7 +241,7 @@ mod tests {
 
     #[test]
     fn tesseract_projects_finite_points() {
-        let mut t = Tesseract::new(80, 24);
+        let mut t = Tesseract::with_config(80, 24, Config::default());
         for _ in 0..10 {
             t.tick();
         }
@@ -268,7 +254,7 @@ mod tests {
 
     #[test]
     fn tesseract_rotates_over_time() {
-        let mut t = Tesseract::new(80, 24);
+        let mut t = Tesseract::with_config(80, 24, Config::default());
         let before = t.project();
         for _ in 0..30 {
             t.tick();
@@ -293,7 +279,7 @@ mod tests {
 
     #[test]
     fn tesseract_resizes() {
-        let mut t = Tesseract::new(80, 24);
+        let mut t = Tesseract::with_config(80, 24, Config::default());
         t.resize(120, 40);
         assert_eq!(t.width, 120);
         assert_eq!(t.height, 40);
@@ -302,7 +288,7 @@ mod tests {
 
     #[test]
     fn tesseract_degenerate_one_by_one() {
-        let mut t = Tesseract::new(1, 1);
+        let mut t = Tesseract::with_config(1, 1, Config::default());
         for _ in 0..20 {
             t.tick();
         }

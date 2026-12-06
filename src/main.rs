@@ -3,7 +3,13 @@
 //! Controls:
 //!   * `q` or `Esc` — quit
 //!   * Resize the terminal window to re-fit the projection
+//!
+//! Configuration:
+//!   * Optional TOML file (`$TESSERACT_CONFIG`, `./tesseract.toml`, or
+//!     `~/.config/tesseract/config.toml`) tunes rotation speed, scale, glyph depth
+//!     mapping, and frame rate — see `src/config.rs` for every option.
 
+mod config;
 mod tesseract;
 
 use std::io;
@@ -11,26 +17,23 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use crossterm::execute;
-use crossterm::terminal::{
-    self, EnterAlternateScreen, LeaveAlternateScreen,
-};
-use ratatui::backend::CrosstermBackend;
+use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 use ratatui::Terminal;
+use ratatui::backend::CrosstermBackend;
 
+use config::Config;
 use tesseract::Tesseract;
 
-/// Target frame interval (~30 FPS).
-const FRAME_INTERVAL: Duration = Duration::from_millis(33);
-
-fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> {
+fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) -> io::Result<()> {
     let (width, height) = terminal.size()?.into();
-    let mut tesseract = Tesseract::new(width, height);
+    let mut tesseract = Tesseract::with_config(width, height, config.clone());
 
     // Pre-roll a few frames so the shape is mid-rotation on first paint.
-    for _ in 0..15 {
+    for _ in 0..config.preroll_frames {
         tesseract.tick();
     }
 
+    let frame_interval = Duration::from_millis(config.frame_interval_ms);
     let mut last_frame = Instant::now();
 
     loop {
@@ -48,10 +51,10 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> 
             }
         }
 
-        // Throttle to ~30 FPS.
+        // Throttle to the configured frame interval.
         let elapsed = last_frame.elapsed();
-        if elapsed < FRAME_INTERVAL {
-            std::thread::sleep(FRAME_INTERVAL - elapsed);
+        if elapsed < frame_interval {
+            std::thread::sleep(frame_interval - elapsed);
             continue;
         }
         last_frame = Instant::now();
@@ -64,6 +67,9 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> 
 }
 
 fn main() -> io::Result<()> {
+    // Load config before touching the terminal so any warning is visible first.
+    let config = Config::load();
+
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     terminal::enable_raw_mode()?;
@@ -71,7 +77,7 @@ fn main() -> io::Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut term = Terminal::new(backend)?;
 
-    let result = run(&mut term);
+    let result = run(&mut term, config);
 
     // Restore the terminal.
     terminal::disable_raw_mode()?;

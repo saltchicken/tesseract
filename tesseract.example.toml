@@ -1,0 +1,70 @@
+# tesseract — example configuration
+# ================================
+# Every value below is the built-in default, so copying this file verbatim changes
+# nothing — treat it as a reference and a starting point.
+#
+# To activate a config, copy it to one of these locations (first match wins):
+#   1. $TESSERACT_CONFIG          (explicit path, e.g. `export TESSERACT_CONFIG=~/my.toml`)
+#   2. ./tesseract.toml           (next to where you launch the app)
+#   3. ~/.config/tesseract/config.toml
+#
+# Only the keys you care about need to be present — any omitted key falls back to
+# its default automatically.
+#
+# NOTE: In TOML, all root-level keys must appear *before* any [[table]] header, so
+# the `[[glyphs]]` rules are grouped at the bottom of this file.
+
+# --- Projection ---------------------------------------------------------------
+# Perspective distance for the 4D → 3D projection (eye depth along w).
+d4 = 2.5
+# Perspective distance for the 3D → 2D projection (eye depth along z).
+d3 = 3.0
+
+# --- Rotation -----------------------------------------------------------------
+# Rotation speed in the XW plane, radians per frame.
+speed_xw = 0.021
+# Rotation speed in the YZ plane, radians per frame.
+speed_yz = 0.017
+
+# --- Sizing & depth -----------------------------------------------------------
+# Draw size relative to each terminal dimension (1.0 fills the viewport).
+scale = 1.0
+# Approximate maximum |w| after rotation; used to normalise depth into [0, 1].
+depth_range = 1.4
+
+# --- Frame pacing -------------------------------------------------------------
+# Target frame interval in milliseconds (~33 ms ≈ 30 FPS).
+frame_interval_ms = 33
+# Frames to pre-roll at startup so the shape is mid-rotation on first paint.
+preroll_frames = 15
+
+# --- Depth shading ------------------------------------------------------------
+# Glyph used when no glyph rule matches (the farthest depth).
+fallback_glyph = "."
+# Depths at or above this are drawn bold (near / bright).
+bold_threshold = 0.62
+# Depths at or below this are drawn dim (far / dark).
+dim_threshold = 0.34
+
+# --- Depth → glyph mapping ----------------------------------------------------
+# Evaluated top-to-bottom; the first rule whose min_depth is below the depth wins,
+# so list them from the highest threshold (nearest) to the lowest.
+[[glyphs]]
+min_depth = 0.78
+glyph = "@"
+
+[[glyphs]]
+min_depth = 0.62
+glyph = "#"
+
+[[glyphs]]
+min_depth = 0.48
+glyph = "%"
+
+[[glyphs]]
+min_depth = 0.34
+glyph = "+"
+
+[[glyphs]]
+min_depth = 0.2
+glyph = ":"
