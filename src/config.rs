@@ -45,6 +45,9 @@ pub struct Config {
     pub speed_yz: f64,
     /// Rotation speed applied while a rotation key is held, radians per second.
     pub interactive_speed: f64,
+    /// Global multiplier applied to all rotation speeds (baseline and
+    /// interactive). 1.0 = as configured above; 2.0 = twice as fast; 0.5 = half.
+    pub speed_scale: f64,
     /// Draw size relative to the smaller terminal dimension (1.0 fills the viewport).
     /// A uniform scale is used so the shape keeps a 1:1 aspect ratio.
     pub scale: f64,
@@ -71,6 +74,7 @@ impl Default for Config {
             speed_xw: 0.63,
             speed_yz: 0.51,
             interactive_speed: 1.0,
+            speed_scale: 1.0,
             scale: 1.0,
             frame_interval_ms: 33,
             preroll_frames: 15,
@@ -186,6 +190,7 @@ mod tests {
         assert_eq!(c.speed_xw, 0.63);
         assert_eq!(c.speed_yz, 0.51);
         assert_eq!(c.interactive_speed, 1.0);
+        assert_eq!(c.speed_scale, 1.0);
         assert_eq!(c.scale, 1.0);
         assert_eq!(c.frame_interval_ms, 33);
         assert_eq!(c.preroll_frames, 15);

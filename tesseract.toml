@@ -29,11 +29,14 @@ speed_xw = 0.63
 speed_yz = 0.51
 # Rotation speed applied while a rotation key is held, radians per second.
 interactive_speed = 1.0
+# Global multiplier applied to ALL rotation speeds (baseline and interactive).
+# 1.0 = as configured above, 2.0 = twice as fast, 0.5 = half speed.
+speed_scale = 0.75
 
 # --- Sizing -------------------------------------------------------------------
 # Draw size relative to the smaller terminal dimension (1.0 fills the viewport).
 # A uniform scale is used so the shape keeps a 1:1 aspect ratio.
-scale = 2.0
+scale = 5.0
 
 # --- Frame pacing -------------------------------------------------------------
 # Target frame interval in milliseconds (~33 ms ≈ 30 FPS).

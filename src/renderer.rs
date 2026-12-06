@@ -109,10 +109,12 @@ impl Polytope {
     }
 
     /// Advance the animation by `dt` seconds. Each plane's angle grows by its
-    /// baseline velocity plus any held-key contribution, scaled by `dt`.
+    /// baseline velocity plus any held-key contribution, scaled by `dt` and by
+    /// the global `speed_scale` multiplier.
     pub fn tick(&mut self, dt: f64) {
+        let scale = self.config.speed_scale;
         for i in 0..6 {
-            let v = self.baseline[i] + self.held[i] as f64 * self.config.interactive_speed;
+            let v = (self.baseline[i] + self.held[i] as f64 * self.config.interactive_speed) * scale;
             self.angles[i] += v * dt;
         }
     }
