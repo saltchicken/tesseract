@@ -3,13 +3,12 @@
 //!
 //! The 16 vertices and 32 edges of a unit tesseract are rotated in two of the six
 //! 4D rotation planes (XW and YZ), then perspective-projected 4D → 3D → 2D. Each
-//! edge is drawn as a line of glyphs whose character and colour encode depth, so
-//! the near "face" glows hot gold while the far face recedes into cool blue — a
-//! convincing sense of a solid object turning in a dimension you can't quite see.
+//! edge is drawn as a line of glyphs whose character and weight encode depth, so
+//! the near "face" reads bold and bright while the far face recedes into dim, sparse
+//! marks — all in the terminal's own foreground colour, for a convincing sense of a
+//! solid object turning in a dimension you can't quite see.
 
-use ratatui::style::Color;
-
-use crate::color::hsv_to_rgb;
+use ratatui::style::{Color, Modifier, Style};
 
 /// Number of vertices of a tesseract (2^4).
 const VERTS: usize = 16;
@@ -154,13 +153,18 @@ impl Tesseract {
         }
     }
 
-    /// Colour for a given depth: hot gold when near, cool blue when far.
-    fn color(depth: f64) -> Color {
-        let hue = 220.0 - depth * 180.0; // 220° (blue) → 40° (gold)
-        let sat = 0.85;
-        let val = 0.35 + depth * 0.65;
-        let (r, g, b) = hsv_to_rgb(hue, sat, val);
-        Color::Rgb(r, g, b)
+    /// Depth shading using the terminal's own foreground colour — no custom RGB, so it
+    /// adapts to whatever theme the user has set. Near parts are bold (bright), far
+    /// parts are dimmed; the glyph density (see [`Self::glyph`]) reinforces the cue.
+    fn style(depth: f64) -> Style {
+        let modifier = if depth >= 0.62 {
+            Modifier::BOLD
+        } else if depth <= 0.34 {
+            Modifier::DIM
+        } else {
+            Modifier::empty()
+        };
+        Style::default().add_modifier(modifier)
     }
 
     /// Draw the current tesseract into the frame buffer.
@@ -214,7 +218,7 @@ impl Tesseract {
                 if (0..area.width as i32).contains(&x) && (0..area.height as i32).contains(&y) {
                     let cell = &mut buf[(ox + x as u16, oy + y as u16)];
                     cell.set_char(Self::glyph(d));
-                    cell.set_fg(Self::color(d));
+                    cell.set_style(Self::style(d));
                 }
                 if x == x1 && y == y1 {
                     break;
@@ -239,7 +243,7 @@ impl Tesseract {
             if (0..area.width as i32).contains(&x) && (0..area.height as i32).contains(&y) {
                 let cell = &mut buf[(ox + x as u16, oy + y as u16)];
                 cell.set_char('@');
-                cell.set_fg(Self::color(v.depth));
+                cell.set_style(Self::style(v.depth));
             }
         }
     }

@@ -4,7 +4,6 @@
 //!   * `q` or `Esc` — quit
 //!   * Resize the terminal window to re-fit the projection
 
-mod color;
 mod tesseract;
 
 use std::io;
