@@ -7,6 +7,8 @@
 //!   * `n` — cycle to the next shape
 //!   * Hold `Space` to tumble in a random 4D direction (release to stop)
 //!   * `r` — reset rotation to the initial state
+//!   * `c` — toggle clipping: "fixed" (eye-plane-safe, clipped) ↔ "effect"
+//!     (dramatic perspective fly-through + unclipped sweeping lines)
 //!   * Resize the terminal window to re-fit the projection
 //!
 //! Configuration:
@@ -71,6 +73,9 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) ->
                         KeyCode::Char('r') => {
                             polytope.reset();
                         }
+                        KeyCode::Char('c') => {
+                            polytope.toggle_clip();
+                        }
                         _ => {}
                     },
                     KeyEventKind::Release if key.code == KeyCode::Char(' ') => {
@@ -105,8 +110,9 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) ->
             let area = frame.area();
             if area.height > 0 {
                 let hud = format!(
-                    " {}  [n]ext  [r]eset  [q]uit  hold [space] to tumble ",
-                    polytope.shape_name()
+                    " {}  [n]ext  [r]eset  [c]lip:{}  [q]uit  hold [space] to tumble ",
+                    polytope.shape_name(),
+                    if polytope.clip_enabled() { "on" } else { "off" }
                 );
                 let para = Paragraph::new(hud).style(Style::default().add_modifier(Modifier::DIM));
                 frame.render_widget(

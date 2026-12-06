@@ -36,7 +36,7 @@ speed_scale = 0.10
 # --- Sizing -------------------------------------------------------------------
 # Draw size relative to the smaller terminal dimension (1.0 fills the viewport).
 # A uniform scale is used so the shape keeps a 1:1 aspect ratio.
-scale = 25.0
+scale = 5.0
 
 # --- Frame pacing -------------------------------------------------------------
 # Target frame interval in milliseconds (~33 ms ≈ 30 FPS).

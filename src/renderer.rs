@@ -26,6 +26,11 @@ pub const PLANE_ZW: usize = 5;
 /// Minimum positive distance from a perspective eye plane before clipping a vertex.
 const MIN_EYE_DIST: f64 = 1e-3;
 
+/// In "effect" mode, clamp fly-through vertices to this multiple of the larger
+/// terminal dimension so the dramatic sweep is preserved without letting off-screen
+/// coordinates saturate `i32` casts or drive an unbounded Bresenham loop.
+const EFFECT_BOUND_FACTOR: f64 = 3.0;
+
 /// A single vertex after rotation and projection into screen space.
 #[derive(Clone, Copy)]
 struct Projected {
@@ -122,6 +127,11 @@ pub struct Polytope {
     held: [i8; 6],
     config: Config,
     shape: Shape,
+    /// When `true` (default) apply the "fixed" rendering: skip vertices that cross
+    /// the eye planes and clip off-screen segments to the viewport. When `false`
+    /// ("effect" mode) allow the dramatic perspective fly-through and unclipped
+    /// sweeping lines — the look from before commit 155812d.
+    clip: bool,
 }
 
 impl Polytope {
@@ -138,6 +148,7 @@ impl Polytope {
             held: [0; 6],
             config,
             shape,
+            clip: true,
         }
     }
 
@@ -147,10 +158,38 @@ impl Polytope {
         self.height = height.max(1);
     }
 
-    /// Switch to a different shape, resetting the rotation angles.
+    /// Switch to a different shape, resetting the rotation angles. In "effect"
+    /// mode the 120-Cell is swapped for its raw √8-radius form so it can still
+    /// cross the eye plane and fly through.
     pub fn set_shape(&mut self, shape: Shape) {
-        self.shape = shape;
+        self.shape = if !self.clip && shape.name == "120-Cell" {
+            Shape::one_hundred_twenty_cell_raw()
+        } else {
+            shape
+        };
         self.angles = [0.0; 6];
+    }
+
+    /// Toggle between the "fixed" rendering (clipped, eye-plane-safe) and the
+    /// original "effect" look (dramatic fly-through + unclipped sweeping lines).
+    /// Returns the new `clip` state (`true` = fixed mode active).
+    pub fn toggle_clip(&mut self) -> bool {
+        self.clip = !self.clip;
+        // Keep the 120-Cell in the form that matches the current mode (same vertex
+        // and edge counts, so the swap is seamless mid-rotation).
+        if self.shape.name == "120-Cell" {
+            self.shape = if self.clip {
+                Shape::one_hundred_twenty_cell()
+            } else {
+                Shape::one_hundred_twenty_cell_raw()
+            };
+        }
+        self.clip
+    }
+
+    /// Whether the "fixed" (clipped) rendering is currently active.
+    pub fn clip_enabled(&self) -> bool {
+        self.clip
     }
 
     /// The display name of the current shape.
@@ -187,7 +226,8 @@ impl Polytope {
     pub fn tick(&mut self, dt: f64) {
         let scale = self.config.speed_scale;
         for i in 0..6 {
-            let v = (self.baseline[i] + self.held[i] as f64 * self.config.interactive_speed) * scale;
+            let v =
+                (self.baseline[i] + self.held[i] as f64 * self.config.interactive_speed) * scale;
             self.angles[i] += v * dt;
         }
     }
@@ -227,7 +267,7 @@ impl Polytope {
 
         // Perspective project 4D → 3D (divide by distance from the 4D eye).
         let p4 = self.config.d4 - w1;
-        if p4 <= MIN_EYE_DIST {
+        if self.clip && p4 <= MIN_EYE_DIST {
             return Projected {
                 sx: cx,
                 sy: cy,
@@ -241,7 +281,7 @@ impl Polytope {
 
         // Perspective project 3D → 2D (divide by distance from the 3D eye).
         let p3 = self.config.d3 - pz;
-        if p3 <= MIN_EYE_DIST {
+        if self.clip && p3 <= MIN_EYE_DIST {
             return Projected {
                 sx: cx,
                 sy: cy,
@@ -252,11 +292,34 @@ impl Polytope {
         let sx = cx + (px / p3) * scale;
         let sy = cy + (py / p3) * scale * CELL_ASPECT;
 
-        Projected {
-            sx,
-            sy,
-            depth,
-            valid: sx.is_finite() && sy.is_finite(),
+        if self.clip {
+            Projected {
+                sx,
+                sy,
+                depth,
+                valid: sx.is_finite() && sy.is_finite(),
+            }
+        } else {
+            // Effect mode: keep the dramatic fly-through, but clamp to a bounded
+            // range so off-screen vertices can't saturate i32 casts or drive an
+            // unbounded Bresenham loop (the failure the fix was guarding against).
+            let bound = (self.width.max(self.height) as f64) * EFFECT_BOUND_FACTOR;
+            let sx = if sx.is_finite() {
+                sx.clamp(cx - bound, cx + bound)
+            } else {
+                cx + bound
+            };
+            let sy = if sy.is_finite() {
+                sy.clamp(cy - bound, cy + bound)
+            } else {
+                cy + bound
+            };
+            Projected {
+                sx,
+                sy,
+                depth,
+                valid: true,
+            }
         }
     }
 
@@ -338,19 +401,18 @@ impl Polytope {
         edges.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
 
         for &(_, a, b) in &edges {
-            let Some((cx0, cy0, da, cx1, cy1, db)) = clip_segment(
-                verts[a].sx,
-                verts[a].sy,
-                verts[a].depth,
-                verts[b].sx,
-                verts[b].sy,
-                verts[b].depth,
-                xmin,
-                ymin,
-                xmax,
-                ymax,
-            ) else {
-                continue;
+            let (sx0, sy0, da) = (verts[a].sx, verts[a].sy, verts[a].depth);
+            let (sx1, sy1, db) = (verts[b].sx, verts[b].sy, verts[b].depth);
+
+            // Fixed mode: clip the segment to the viewport. Effect mode: draw the
+            // (already clamped) endpoints directly so lines sweep across the screen.
+            let (cx0, cy0, cx1, cy1) = if self.clip {
+                match clip_segment(sx0, sy0, da, sx1, sy1, db, xmin, ymin, xmax, ymax) {
+                    Some((cx0, cy0, _, cx1, cy1, _)) => (cx0, cy0, cx1, cy1),
+                    None => continue,
+                }
+            } else {
+                (sx0, sy0, sx1, sy1)
             };
 
             let (x0, y0) = (cx0.round() as i32, cy0.round() as i32);
@@ -465,6 +527,56 @@ mod tests {
         // After reset, projection should still be valid.
         let verts = p.project();
         assert!(!verts.is_empty());
+    }
+
+    #[test]
+    fn toggle_clip_swaps_120_cell_form() {
+        let mut p = Polytope::new(80, 24, Config::default(), Shape::one_hundred_twenty_cell());
+        assert!(p.clip_enabled());
+        assert!(
+            (p.shape.radius - 1.0).abs() < 1e-9,
+            "default should be unit radius"
+        );
+
+        p.toggle_clip();
+        assert!(!p.clip_enabled());
+        // Effect mode swaps in the raw √8-radius 120-Cell.
+        assert!(
+            (p.shape.radius - 8.0f64.sqrt()).abs() < 1e-9,
+            "effect mode should be √8 radius"
+        );
+
+        p.toggle_clip();
+        assert!(p.clip_enabled());
+        assert!((p.shape.radius - 1.0).abs() < 1e-9, "back to unit radius");
+    }
+
+    #[test]
+    fn effect_mode_stays_finite_and_bounded() {
+        // In effect mode the raw 120-Cell crosses the eye plane; fly-through
+        // vertices must be clamped (finite + bounded) rather than blowing up to
+        // infinity or driving an unbounded Bresenham loop.
+        let mut p = Polytope::new(80, 24, Config::default(), Shape::one_hundred_twenty_cell());
+        p.toggle_clip(); // enter effect mode (swaps in the raw √8-radius 120-Cell)
+        assert!(!p.clip_enabled());
+        for _ in 0..60 {
+            p.tick(1.0 / 30.0);
+        }
+        let bound = (80f64.max(24f64)) * super::EFFECT_BOUND_FACTOR;
+        let cx = 40.0;
+        let cy = 12.0;
+        for v in p.project() {
+            assert!(v.sx.is_finite(), "effect mode sx must be finite");
+            assert!(v.sy.is_finite(), "effect mode sy must be finite");
+            assert!(
+                v.sx >= cx - bound && v.sx <= cx + bound,
+                "sx out of effect bound"
+            );
+            assert!(
+                v.sy >= cy - bound && v.sy <= cy + bound,
+                "sy out of effect bound"
+            );
+        }
     }
 
     #[test]

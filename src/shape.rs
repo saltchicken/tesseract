@@ -214,10 +214,8 @@ impl Shape {
 
     // ─── 120-cell (dodecahedral, dual of the 600-cell) ───────────────────────
 
-    /// 600 vertices, 1200 edges. The 4D analogue of the dodecahedron.
+    /// The raw (√8-radius) 120-Cell vertex set, before unit-radius normalisation.
     ///
-    /// Constructed in the √8-radius frame and normalized to unit radius (every
-    /// vertex at distance 1 from the origin so it never crosses the 4D eye plane).
     /// The 600 vertices are the union of seven Weyl orbits:
     ///   * 24 — permutations of `(0, 0, ±2, ±2)` (a 24-cell),
     ///   * 64 — permutations of `(±φ, ±φ, ±φ, ±φ⁻²)`,
@@ -226,13 +224,10 @@ impl Shape {
     ///   * 96 — even permutations of `(0, ±φ⁻¹, ±φ, ±√5)`,
     ///   * 96 — even permutations of `(0, ±φ⁻², ±1, ±φ²)`,
     ///   * 192 — even permutations of `(±φ⁻¹, ±1, ±φ, ±2)`.
-    ///
-    /// Edges are the minimum-distance vertex pairs.
-    pub fn one_hundred_twenty_cell() -> Self {
+    fn one_hundred_twenty_cell_vertices() -> Vec<[f64; 4]> {
         let phi = (1.0 + 5.0f64.sqrt()) / 2.0;
         let inv_phi = 1.0 / phi;
         let sqrt5 = 5.0f64.sqrt();
-        let inv_sqrt8 = 1.0 / 8.0f64.sqrt();
 
         let mut vertices = Vec::new();
         // 24: permutations of (0, 0, ±2, ±2).
@@ -250,8 +245,19 @@ impl Shape {
         // 192: even permutations of (±φ⁻¹, ±1, ±φ, ±2).
         vertices.extend(orbit([inv_phi, 1.0, phi, 2.0], true));
 
-        let vertices: Vec<[f64; 4]> = dedup_points(vertices)
-            .into_iter()
+        dedup_points(vertices)
+    }
+
+    /// 600 vertices, 1200 edges. The 4D analogue of the dodecahedron.
+    ///
+    /// Normalised to unit radius (every vertex at distance 1 from the origin) so it
+    /// stays clear of the 4D eye plane and never triggers the perspective fly-through.
+    /// This is the default; see [`Self::one_hundred_twenty_cell_raw`] for the
+    /// pre-normalisation √8-radius form used in "effect" mode.
+    pub fn one_hundred_twenty_cell() -> Self {
+        let inv_sqrt8 = 1.0 / 8.0f64.sqrt();
+        let vertices: Vec<[f64; 4]> = Self::one_hundred_twenty_cell_vertices()
+            .iter()
             .map(|[x, y, z, w]| [x * inv_sqrt8, y * inv_sqrt8, z * inv_sqrt8, w * inv_sqrt8])
             .collect();
         let edges = edges_by_min_distance(&vertices);
@@ -261,6 +267,21 @@ impl Shape {
             edges,
             radius: 1.0,
             max_w: 1.0,
+        }
+    }
+
+    /// The raw √8-radius 120-Cell (the pre-fix shape). Its vertices reach |w| up to
+    /// √8 ≈ 2.83, past the default `d4 = 2.5` eye plane, so rotating it produces the
+    /// dramatic perspective fly-through. Used in "effect" mode.
+    pub fn one_hundred_twenty_cell_raw() -> Self {
+        let vertices = Self::one_hundred_twenty_cell_vertices();
+        let edges = edges_by_min_distance(&vertices);
+        Self {
+            name: "120-Cell",
+            vertices,
+            edges,
+            radius: 8.0f64.sqrt(),
+            max_w: 2.0,
         }
     }
 }
