@@ -216,8 +216,9 @@ impl Shape {
 
     /// 600 vertices, 1200 edges. The 4D analogue of the dodecahedron.
     ///
-    /// Given in the √8-radius frame (every vertex is at distance √8 from the
-    /// origin). The 600 vertices are the union of seven Weyl orbits:
+    /// Constructed in the √8-radius frame and normalized to unit radius (every
+    /// vertex at distance 1 from the origin so it never crosses the 4D eye plane).
+    /// The 600 vertices are the union of seven Weyl orbits:
     ///   * 24 — permutations of `(0, 0, ±2, ±2)` (a 24-cell),
     ///   * 64 — permutations of `(±φ, ±φ, ±φ, ±φ⁻²)`,
     ///   * 64 — permutations of `(±1, ±1, ±1, ±√5)`,
@@ -226,11 +227,12 @@ impl Shape {
     ///   * 96 — even permutations of `(0, ±φ⁻², ±1, ±φ²)`,
     ///   * 192 — even permutations of `(±φ⁻¹, ±1, ±φ, ±2)`.
     ///
-    /// Edges are the minimum-distance vertex pairs (edge length 3 − √5 ≈ 0.764).
+    /// Edges are the minimum-distance vertex pairs.
     pub fn one_hundred_twenty_cell() -> Self {
         let phi = (1.0 + 5.0f64.sqrt()) / 2.0;
         let inv_phi = 1.0 / phi;
         let sqrt5 = 5.0f64.sqrt();
+        let inv_sqrt8 = 1.0 / 8.0f64.sqrt();
 
         let mut vertices = Vec::new();
         // 24: permutations of (0, 0, ±2, ±2).
@@ -248,14 +250,17 @@ impl Shape {
         // 192: even permutations of (±φ⁻¹, ±1, ±φ, ±2).
         vertices.extend(orbit([inv_phi, 1.0, phi, 2.0], true));
 
-        let vertices = dedup_points(vertices);
+        let vertices: Vec<[f64; 4]> = dedup_points(vertices)
+            .into_iter()
+            .map(|[x, y, z, w]| [x * inv_sqrt8, y * inv_sqrt8, z * inv_sqrt8, w * inv_sqrt8])
+            .collect();
         let edges = edges_by_min_distance(&vertices);
         Self {
             name: "120-Cell",
             vertices,
             edges,
-            radius: 8.0f64.sqrt(),
-            max_w: 2.0,
+            radius: 1.0,
+            max_w: 1.0,
         }
     }
 }

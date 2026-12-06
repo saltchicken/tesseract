@@ -54,13 +54,13 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, config: Config) ->
     let frame_interval = Duration::from_millis(config.frame_interval_ms);
     let mut last_frame = Instant::now();
 
-    loop {
-        // Poll for input (non-blocking).
-        if event::poll(Duration::ZERO)? {
+    'render: loop {
+        // Drain any pending input events (non-blocking).
+        while event::poll(Duration::ZERO)? {
             match event::read()? {
                 Event::Key(key) => match key.kind {
                     KeyEventKind::Press => match key.code {
-                        KeyCode::Char('q') | KeyCode::Esc => break,
+                        KeyCode::Char('q') | KeyCode::Esc => break 'render,
                         KeyCode::Char('n') => {
                             shape_idx = (shape_idx + 1) % shapes.len();
                             polytope.set_shape(shapes[shape_idx].clone());

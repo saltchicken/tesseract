@@ -23,6 +23,9 @@ pub const PLANE_YZ: usize = 3;
 pub const PLANE_YW: usize = 4;
 pub const PLANE_ZW: usize = 5;
 
+/// Minimum positive distance from a perspective eye plane before clipping a vertex.
+const MIN_EYE_DIST: f64 = 1e-3;
+
 /// A single vertex after rotation and projection into screen space.
 #[derive(Clone, Copy)]
 struct Projected {
@@ -32,6 +35,76 @@ struct Projected {
     sy: f64,
     /// Depth in [0, 1]; higher = closer to the viewer.
     depth: f64,
+    /// True when the vertex is strictly in front of both perspective eye planes.
+    valid: bool,
+}
+
+/// Clip a 2D line segment with endpoint depths to `[xmin, xmax] × [ymin, ymax]`
+/// using Liang–Barsky clipping so off-screen segments never saturate `i32` casts
+/// or run unbounded Bresenham loops.
+#[allow(clippy::too_many_arguments)]
+fn clip_segment(
+    x0: f64,
+    y0: f64,
+    d0: f64,
+    x1: f64,
+    y1: f64,
+    d1: f64,
+    xmin: f64,
+    ymin: f64,
+    xmax: f64,
+    ymax: f64,
+) -> Option<(f64, f64, f64, f64, f64, f64)> {
+    if !x0.is_finite() || !y0.is_finite() || !x1.is_finite() || !y1.is_finite() {
+        return None;
+    }
+
+    let dx = x1 - x0;
+    let dy = y1 - y0;
+    let mut t0 = 0.0f64;
+    let mut t1 = 1.0f64;
+
+    let edges = [
+        (-dx, x0 - xmin),
+        (dx, xmax - x0),
+        (-dy, y0 - ymin),
+        (dy, ymax - y0),
+    ];
+
+    for (p, q) in edges {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                if r > t1 {
+                    return None;
+                }
+                if r > t0 {
+                    t0 = r;
+                }
+            } else {
+                if r < t0 {
+                    return None;
+                }
+                if r < t1 {
+                    t1 = r;
+                }
+            }
+        }
+    }
+
+    let dd = d1 - d0;
+    Some((
+        x0 + t0 * dx,
+        y0 + t0 * dy,
+        d0 + t0 * dd,
+        x0 + t1 * dx,
+        y0 + t1 * dy,
+        d0 + t1 * dd,
+    ))
 }
 
 /// A rotating 4D polytope rendered as a depth-shaded wireframe.
@@ -119,9 +192,10 @@ impl Polytope {
         }
     }
 
-    /// Rotate a 4D point in the plane spanned by axes `i` and `j` by `theta`.
-    fn apply_rotation(v: &mut [f64; 4], i: usize, j: usize, theta: f64) {
-        let (c, s) = (theta.cos(), theta.sin());
+    /// Rotate a 4D point in the plane spanned by axes `i` and `j` using
+    /// precomputed `(cos, sin)` values.
+    fn apply_rotation(v: &mut [f64; 4], i: usize, j: usize, cs: (f64, f64)) {
+        let (c, s) = cs;
         let (vi, vj) = (v[i], v[j]);
         v[i] = vi * c - vj * s;
         v[j] = vi * s + vj * c;
@@ -129,36 +203,60 @@ impl Polytope {
 
     /// Rotate a vertex through all six planes (in fixed order), then
     /// perspective-project 4D → 3D → 2D into screen coordinates.
-    fn project_vertex(&self, v: [f64; 4], cx: f64, cy: f64, scale: f64) -> Projected {
+    fn project_vertex(
+        &self,
+        v: [f64; 4],
+        trig: &[(f64, f64); 6],
+        cx: f64,
+        cy: f64,
+        scale: f64,
+    ) -> Projected {
         let mut p = v;
-        Self::apply_rotation(&mut p, 0, 1, self.angles[PLANE_XY]);
-        Self::apply_rotation(&mut p, 0, 2, self.angles[PLANE_XZ]);
-        Self::apply_rotation(&mut p, 0, 3, self.angles[PLANE_XW]);
-        Self::apply_rotation(&mut p, 1, 2, self.angles[PLANE_YZ]);
-        Self::apply_rotation(&mut p, 1, 3, self.angles[PLANE_YW]);
-        Self::apply_rotation(&mut p, 2, 3, self.angles[PLANE_ZW]);
+        Self::apply_rotation(&mut p, 0, 1, trig[PLANE_XY]);
+        Self::apply_rotation(&mut p, 0, 2, trig[PLANE_XZ]);
+        Self::apply_rotation(&mut p, 0, 3, trig[PLANE_XW]);
+        Self::apply_rotation(&mut p, 1, 2, trig[PLANE_YZ]);
+        Self::apply_rotation(&mut p, 1, 3, trig[PLANE_YW]);
+        Self::apply_rotation(&mut p, 2, 3, trig[PLANE_ZW]);
 
         let [x1, y1, z1, w1] = p;
 
+        // Depth: the w-coordinate IS the 4D depth axis. Normalise by the shape's
+        // actual max |w| (not the circumradius) so the full [0,1] range is used.
+        let depth = ((w1 / self.shape.max_w + 1.0) / 2.0).clamp(0.0, 1.0);
+
         // Perspective project 4D → 3D (divide by distance from the 4D eye).
         let p4 = self.config.d4 - w1;
+        if p4 <= MIN_EYE_DIST {
+            return Projected {
+                sx: cx,
+                sy: cy,
+                depth,
+                valid: false,
+            };
+        }
         let px = x1 / p4;
         let py = y1 / p4;
         let pz = z1 / p4;
 
         // Perspective project 3D → 2D (divide by distance from the 3D eye).
         let p3 = self.config.d3 - pz;
+        if p3 <= MIN_EYE_DIST {
+            return Projected {
+                sx: cx,
+                sy: cy,
+                depth,
+                valid: false,
+            };
+        }
         let sx = cx + (px / p3) * scale;
         let sy = cy + (py / p3) * scale * CELL_ASPECT;
-
-        // Depth: the w-coordinate IS the 4D depth axis. Normalise by the shape's
-        // actual max |w| (not the circumradius) so the full [0,1] range is used.
-        let depth = (w1 / self.shape.max_w + 1.0) / 2.0;
 
         Projected {
             sx,
             sy,
-            depth: depth.clamp(0.0, 1.0),
+            depth,
+            valid: sx.is_finite() && sy.is_finite(),
         }
     }
 
@@ -171,11 +269,12 @@ impl Polytope {
         // circumradius so all shapes appear roughly the same size on screen.
         let base_scale = (self.width.min(self.height) as f64) * self.config.scale;
         let scale = base_scale * (2.0 / self.shape.radius);
+        let trig = std::array::from_fn(|i| (self.angles[i].cos(), self.angles[i].sin()));
 
         self.shape
             .vertices
             .iter()
-            .map(|&v| self.project_vertex(v, cx, cy, scale))
+            .map(|&v| self.project_vertex(v, &trig, cx, cy, scale))
             .collect()
     }
 
@@ -205,6 +304,9 @@ impl Polytope {
     /// Draw the current polytope into the frame buffer.
     pub fn render(&self, frame: &mut ratatui::Frame) {
         let area = frame.area();
+        if area.width == 0 || area.height == 0 {
+            return;
+        }
         let buf = frame.buffer_mut();
         let ox = area.x;
         let oy = area.y;
@@ -220,20 +322,39 @@ impl Polytope {
         }
 
         let verts = self.project();
+        let xmin = -0.5;
+        let ymin = -0.5;
+        let xmax = area.width as f64 - 0.5;
+        let ymax = area.height as f64 - 0.5;
 
-        // Sort edges far → near so nearer segments overpaint farther ones.
+        // Sort visible edges far → near so nearer segments overpaint farther ones.
         let mut edges: Vec<(f64, usize, usize)> = self
             .shape
             .edges
             .iter()
+            .filter(|&&(a, b)| verts[a].valid && verts[b].valid)
             .map(|&(a, b)| ((verts[a].depth + verts[b].depth) * 0.5, a, b))
             .collect();
         edges.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
 
         for &(_, a, b) in &edges {
-            let (x0, y0) = (verts[a].sx.round() as i32, verts[a].sy.round() as i32);
-            let (x1, y1) = (verts[b].sx.round() as i32, verts[b].sy.round() as i32);
-            let (da, db) = (verts[a].depth, verts[b].depth);
+            let Some((cx0, cy0, da, cx1, cy1, db)) = clip_segment(
+                verts[a].sx,
+                verts[a].sy,
+                verts[a].depth,
+                verts[b].sx,
+                verts[b].sy,
+                verts[b].depth,
+                xmin,
+                ymin,
+                xmax,
+                ymax,
+            ) else {
+                continue;
+            };
+
+            let (x0, y0) = (cx0.round() as i32, cy0.round() as i32);
+            let (x1, y1) = (cx1.round() as i32, cy1.round() as i32);
 
             // Bresenham line with per-pixel depth interpolation.
             let dx = (x1 - x0).abs();
@@ -275,6 +396,12 @@ impl Polytope {
 
         // Vertex dots on top for a solid, connected look.
         for v in &verts {
+            if !v.valid {
+                continue;
+            }
+            if v.sx < xmin || v.sx > xmax || v.sy < ymin || v.sy > ymax {
+                continue;
+            }
             let x = v.sx.round() as i32;
             let y = v.sy.round() as i32;
             if (0..area.width as i32).contains(&x) && (0..area.height as i32).contains(&y) {
